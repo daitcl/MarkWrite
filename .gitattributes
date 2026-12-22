@@ -1,0 +1,37 @@
+* text=auto eol=lf
+
+*.cpp text eol=lf
+*.h text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+*.md text eol=lf
+*.iss text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.otf binary
+*.eot binary
+*.pdf binary
+*.exe binary
+*.dll binary
+*.qm binary
+*.pak binary
+*.bin binary
+*.dat binary
+*.zip binary
+*.dmg binary
+*.AppImage binary
+
+# Vendored frontend dependencies (keep project code stats clean)
+resources/vditor/dist/** linguist-vendored
+resources/vditor/dict/** linguist-vendored

@@ -1,0 +1,3502 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base id="vditor-base" href="">
+<title>MarkWrite · Vditor</title>
+<link rel="stylesheet" href="qrc:/vditor/dist/index.css">
+<style>
+  :root {
+    --mw-bg: #ffffff;
+    --mw-fg: #333333;
+    --mw-muted: #777777;
+    --mw-accent: #4183c4;
+    --mw-link: #4183c4;
+    --mw-code-bg: #f6f8fa;
+    --mw-code-fg: #333333;
+    --mw-border: #e1e4e8;
+    --mw-quote-bar: #dfe2e5;
+    --mw-body-font: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    --mw-mono-font: "Consolas", "Cascadia Mono", "DejaVu Sans Mono", monospace;
+    --mw-font-size: 16px;
+    --mw-content-width: min(1200px, calc(100vw - 64px));
+    --mw-content-pad-x: 48px;
+    --mw-content-pad-y: 36px;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--mw-bg);
+    color: var(--mw-fg);
+  }
+
+  #editor {
+    width: 100%;
+    height: 100%;
+  }
+
+  .vditor {
+    border: 0 !important;
+    background: var(--mw-bg) !important;
+    color: var(--mw-fg) !important;
+  }
+
+  .vditor-toolbar,
+  .vditor-outline,
+  .vditor-counter,
+  .vditor-resize {
+    display: none !important;
+  }
+
+  .vditor-content {
+    background: var(--mw-bg) !important;
+    height: 100% !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+  }
+
+  @media (max-width: 980px) {
+    :root {
+      --mw-content-pad-x: 24px;
+      --mw-content-pad-y: 28px;
+    }
+
+    .vditor-ir > .vditor-reset,
+    .vditor-ir pre.vditor-reset {
+      max-width: 100% !important;
+    }
+  }
+
+  .vditor-ir {
+    background: var(--mw-bg) !important;
+    height: 100% !important;
+  }
+
+  .vditor-ir > .vditor-reset,
+  .vditor-ir pre.vditor-reset {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--mw-content-width) !important;
+    min-height: 100%;
+    height: auto !important;
+    margin: 0 auto !important;
+    padding: var(--mw-content-pad-y) var(--mw-content-pad-x) 96px !important;
+    background: transparent !important;
+    color: var(--mw-fg) !important;
+    font-family: var(--mw-body-font) !important;
+    font-size: var(--mw-font-size) !important;
+    line-height: 1.6 !important;
+    letter-spacing: 0.01em;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow: visible !important;
+  }
+
+  /* Vditor 把 contenteditable=false 的 IR 正文降到 0.3 透明度；
+     阅读模式需要正常对比度，但仍保持不可编辑。 */
+  .vditor-ir pre.vditor-reset[contenteditable="false"] {
+    opacity: 1 !important;
+    cursor: default !important;
+  }
+
+  .vditor-reset {
+    color: var(--mw-fg) !important;
+    font-family: var(--mw-body-font) !important;
+    font-size: var(--mw-font-size) !important;
+    line-height: 1.65 !important;
+  }
+
+  .vditor-reset h1,
+  .vditor-reset h2,
+  .vditor-reset h3,
+  .vditor-reset h4,
+  .vditor-reset h5,
+  .vditor-reset h6 {
+    color: var(--mw-fg) !important;
+    font-family: var(--mw-body-font) !important;
+    font-weight: 700 !important;
+    line-height: 1.35 !important;
+    margin: 1.35em 0 0.55em !important;
+    padding: 0 !important;
+  }
+
+  .vditor-reset h1 { font-size: 2.0em !important; border-bottom: 0 !important; }
+  .vditor-reset h2 { font-size: 1.75em !important; line-height: 1.225 !important; border-bottom: 1px solid var(--mw-border); padding-bottom: 0.22em !important; margin-top: 0.55em !important; }
+  .vditor-reset hr + h2 { margin-top: 0 !important; }
+  .vditor-reset h3 { font-size: 1.5em !important; margin-top: 1rem !important; }
+  .vditor-reset h4 { font-size: 1.16em !important; }
+  .vditor-reset h5 { font-size: 1.04em !important; }
+  .vditor-reset h6 { font-size: 0.98em !important; color: var(--mw-muted) !important; }
+
+  .vditor-reset p {
+    margin: 0.55em 0 !important;
+  }
+
+  .vditor-reset a {
+    color: var(--mw-link) !important;
+    text-decoration: none;
+  }
+
+  .vditor-reset a:hover {
+    text-decoration: underline;
+  }
+
+  .vditor-reset strong { font-weight: 700 !important; }
+  .vditor-reset em { font-style: italic !important; }
+  .vditor-reset s,
+  .vditor-reset del { color: var(--mw-muted) !important; }
+
+  .vditor-reset blockquote {
+    margin: 0.8em 0 !important;
+    padding: 0 15px !important;
+    border-left: 4px solid var(--mw-quote-bar) !important;
+    background: transparent !important;
+    color: var(--mw-muted) !important;
+    font-style: normal !important;
+  }
+
+  /* Vditor 自身还会用 blockquote::before 画一条 4px 竖线，和上面的 border-left
+     叠成双竖线；Typora github 主题只有一条，隐藏伪元素即可。 */
+  .vditor-reset blockquote::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  .vditor-reset blockquote p { margin: 0 !important; padding: 0 !important; }
+
+  .vditor-reset ul,
+  .vditor-reset ol {
+    margin: 0.55em 0 !important;
+    padding-left: 1.65em !important;
+  }
+
+  .vditor-reset li { margin: 0.2em 0 !important; }
+
+  .vditor-reset code:not(pre code) {
+    padding: 0.12em 0.34em !important;
+    border-radius: 4px;
+    background: var(--mw-code-bg) !important;
+    color: var(--mw-code-fg) !important;
+    font-family: var(--mw-mono-font) !important;
+    font-size: 0.9em !important;
+  }
+
+  .vditor-reset pre {
+    box-sizing: border-box;
+    margin: 1em 0 !important;
+    padding: 8px 16px 6px !important;
+    border: 1px solid var(--mw-border) !important;
+    border-radius: 3px !important;
+    background: var(--mw-code-bg) !important;
+    color: var(--mw-code-fg) !important;
+    font-size: var(--mw-font-size) !important;
+    line-height: 1.62 !important;
+    overflow: auto !important;
+  }
+
+  .vditor-reset pre code {
+    display: block;
+    background: transparent !important;
+    color: var(--mw-code-fg) !important;
+    font-family: var(--mw-mono-font) !important;
+    font-size: 0.9em !important;
+    line-height: 1.3 !important;
+    padding: 0 !important;
+    white-space: pre;
+    tab-size: 4;
+  }
+
+  /* 原始 HTML 块在 Vditor IR 里用 <pre class="vditor-ir__preview"> 承载。
+     pre 的代码块底色/等宽字体不能套到 HTML 渲染上，否则标题和 badge
+     会变成灰色代码块（与 Typora 的普通 HTML 渲染差异很大）。 */
+  .vditor-ir__node[data-type="html-block"] {
+    margin: 0 !important;
+  }
+
+  /* 非首个 HTML 块（例如 badge 行）隐藏源码 marker 占位，
+     避免 Vditor 的隐藏 marker 行高把标题和 badge 之间撑出大段空白。 */
+  .vditor-ir__node[data-type="html-block"]:not(:first-child):not(.vditor-ir__node--expand) > .vditor-ir__marker--pre {
+    display: none !important;
+  }
+
+  .vditor-ir__node[data-type="html-block"] > .vditor-ir__preview {
+    box-sizing: border-box;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--mw-fg) !important;
+    font-family: var(--mw-body-font) !important;
+    font-size: var(--mw-font-size) !important;
+    line-height: 1.6 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+  }
+
+  .vditor-ir__node[data-type="html-block"] > .vditor-ir__preview > *:first-child {
+    margin-top: 0 !important;
+  }
+
+  .vditor-ir__node[data-type="html-block"] > .vditor-ir__preview > *:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .vditor-ir__node[data-type="html-block"] > .vditor-ir__preview h3:first-child {
+    font-size: 1.8em !important;
+    line-height: 1.3 !important;
+    margin: 0 0 0.2em !important;
+  }
+
+  .vditor-ir__node[data-type="html-block"] > .vditor-ir__preview img {
+    vertical-align: middle;
+    margin: 2px 3px;
+  }
+
+  /* 进入 HTML 块编辑态时按 Typora 的做法只留一行源码：
+     隐藏重复的渲染预览，源码行做成浅灰代码条，左侧 marker 不再占位。 */
+  .vditor-ir__node--expand[data-type="html-block"] > .vditor-ir__preview,
+  .vditor-ir__node--expand[data-type="html-block"] > .vditor-ir__marker {
+    display: none !important;
+  }
+
+  .vditor-ir__node--expand[data-type="html-block"] {
+    position: relative;
+    margin: 0.55em 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+  }
+
+  .vditor-ir__node--expand[data-type="html-block"] > .vditor-ir__marker--pre {
+    display: block !important;
+    box-sizing: border-box;
+    margin: 0 !important;
+    padding: 3px 10px !important;
+    border: 0 !important;
+    border-radius: 3px !important;
+    background: var(--mw-code-bg) !important;
+    color: var(--mw-code-fg) !important;
+    font-family: var(--mw-mono-font) !important;
+    font-size: 12px !important;
+    line-height: 1.55 !important;
+    white-space: pre-wrap !important;
+    word-break: break-all;
+    overflow: visible !important;
+  }
+
+  .vditor-ir__node--expand[data-type="html-block"] > .vditor-ir__marker--pre code {
+    padding: 0 !important;
+    background: transparent !important;
+    color: inherit !important;
+    font: inherit !important;
+    white-space: inherit !important;
+  }
+
+  .vditor-reset > * {
+    transition: opacity 0.18s ease;
+  }
+
+  .vditor-reset table {
+    display: table;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 1em 0 !important;
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
+    table-layout: auto;
+    overflow: visible;
+  }
+
+  .vditor-reset th,
+  .vditor-reset td {
+    min-width: 0 !important;
+    padding: 0.42em 0.78em !important;
+    border: 1px solid var(--mw-border) !important;
+    text-align: left;
+    white-space: normal !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
+  .vditor-reset th {
+    background: color-mix(in srgb, var(--mw-code-bg) 70%, var(--mw-bg));
+    font-weight: 600 !important;
+  }
+
+  .vditor-reset hr {
+    height: 0;
+    margin: 0.5em 0;
+    border: 0;
+    border-top: 1px solid var(--mw-border);
+    line-height: 0;
+  }
+
+  .vditor-reset img {
+    max-width: 100% !important;
+    height: auto;
+  }
+
+  /* 行内 HTML <img> 的只读预览：隐藏源码 marker，显示真实图片。 */
+  .vditor-ir__node[data-type="html-inline"].mw-inline-html-image-node > .vditor-ir__marker {
+    display: none !important;
+  }
+
+  .mw-inline-html-preview {
+    display: inline-block;
+    max-width: 100%;
+    line-height: 0;
+    vertical-align: middle;
+  }
+
+  .mw-inline-html-preview img {
+    max-width: 100% !important;
+    height: auto;
+  }
+
+  /* 表格的光标行源码编辑器。它是独立于 Vditor IR DOM 的浮层，
+     不进入 getValue() 序列化；输入框只编辑当前行，表格网格仍然可编辑。 */
+  .mw-table-source-editor {
+    position: fixed;
+    z-index: 2147483000;
+    display: none;
+    box-sizing: border-box;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px 3px 9px;
+    border: 1px solid var(--mw-border);
+    border-left: 3px solid var(--mw-accent);
+    border-radius: 4px;
+    background: var(--mw-code-bg);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    color: var(--mw-code-fg);
+    font-family: var(--mw-mono-font);
+    font-size: 12px;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+
+  .mw-table-source-editor[data-invalid="1"] {
+    border-color: #e5484d;
+    box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.18), 0 4px 14px rgba(0, 0, 0, 0.12);
+  }
+
+  .mw-table-source-editor .mw-table-source-label {
+    flex: none;
+    color: var(--mw-muted);
+    font-size: 11px;
+    user-select: none;
+  }
+
+  .mw-table-source-editor input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  /* 非编辑态代码块不保留源码 marker 的隐藏行高，否则代码块上方会多出
+     约 40px 的空白；进入编辑态后仍按下面的 --expand 规则显示源码。 */
+  .vditor-ir__node[data-type="code-block"]:not(.vditor-ir__node--expand) > .vditor-ir__marker,
+  .vditor-ir__node[data-type="code-block"]:not(.vditor-ir__node--expand) > [data-type="code-block-open-marker"],
+  .vditor-ir__node[data-type="code-block"]:not(.vditor-ir__node--expand) > [data-type="code-block-close-marker"] {
+    display: none !important;
+  }
+
+  .vditor-ir__node[data-type="code-block"]:not(.vditor-ir__node--expand)::before,
+  .vditor-ir__node[data-type="code-block"]:not(.vditor-ir__node--expand)::after {
+    content: none !important;
+    display: none !important;
+  }
+
+  .vditor-ir__node[data-type="code-block"] > .vditor-ir__preview {
+    margin: 0.7em 0 !important;
+  }
+
+  /* 光标进入代码块时显示源码行，而不是继续盖着渲染后的高亮代码。
+     Vditor 的源码节点本来就在 .vditor-ir__marker--pre 中，只是默认
+     被宽度 0 的 marker 样式隐藏；展开时隐藏 preview 即可。 */
+  .vditor-ir__node--expand[data-type="code-block"] .vditor-ir__preview {
+    display: none !important;
+  }
+
+  /* 代码块进入源码态时，把整个节点做成一个完整的代码框：
+     行号/fence 不再跑到框外；语言标签按 Typora 放在代码框下方。 */
+  .vditor-ir__node--expand[data-type="code-block"] {
+    box-sizing: border-box;
+    position: relative;
+    z-index: 1;
+    padding: 8px 0 6px !important;
+    border: 1px solid var(--mw-border) !important;
+    border-radius: 6px !important;
+    background: var(--mw-code-bg) !important;
+    overflow: visible !important;
+  }
+
+  .vditor-ir__node--expand[data-type="code-block"]:before,
+  .vditor-ir__node--expand[data-type="code-block"]:after {
+    content: none !important;
+    display: none !important;
+  }
+
+  .vditor-ir__node--expand[data-type="code-block"] .vditor-ir__marker--pre {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 16px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    overflow-x: auto;
+  }
+
+  .vditor-ir__node--expand[data-type="code-block"] .vditor-ir__marker--pre code {
+    display: block !important;
+    white-space: pre !important;
+    text-align: left !important;
+    font-size: 0.9em !important;
+    line-height: 1.3 !important;
+  }
+
+  .vditor-ir__node[data-type="code-block"] {
+    position: relative;
+  }
+
+  /* Typora 平时不显示语言标签；只有代码块进入编辑态后才在代码框
+     下方右侧出现。尺寸、位置和边框按 Typora 的 .code-tooltip /
+     .ty-cm-lang-input 对齐。 */
+  .vditor-ir__node[data-type="code-block"]:not(.vditor-ir__node--expand) > .vditor-ir__marker--info {
+    display: none !important;
+  }
+
+  .vditor-ir__node--expand[data-type="code-block"] > .vditor-ir__marker--info {
+    position: absolute !important;
+    top: 100% !important;
+    bottom: auto !important;
+    right: 22px !important;
+    z-index: 20;
+    display: inline-block !important;
+    box-sizing: border-box;
+    width: auto !important;
+    min-width: 140px !important;
+    height: auto !important;
+    margin: 6px 0 0 !important;
+    padding: 0 4px !important;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: var(--mw-code-bg);
+    color: var(--mw-code-fg) !important;
+    font-family: var(--mw-mono-font) !important;
+    font-size: 11px !important;
+    line-height: 1.5 !important;
+    text-align: center;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px 0 rgba(0, 28, 36, 0.22);
+    pointer-events: auto !important;
+    cursor: text;
+  }
+
+  /* 点击语言标签后只是变成可编辑的焦点框，不改变宽度；聚焦态按
+     Typora 的蓝框高度略微增高。 */
+  body[data-mw-lang-editing="1"] .vditor-ir__node--expand[data-type="code-block"] > .vditor-ir__marker--info {
+    padding: 4px 4px !important;
+    border-color: var(--mw-accent) !important;
+    line-height: 18px !important;
+  }
+
+  .vditor-ir__node--expand[data-type="code-block"] > [data-type="code-block-open-marker"],
+  .vditor-ir__node--expand[data-type="code-block"] > [data-type="code-block-close-marker"] {
+    display: none !important;
+  }
+
+  .vditor-reset .vditor-task input {
+    margin-right: 0.45em;
+  }
+
+  .vditor-reset .mjx-container,
+  .vditor-reset .katex-display {
+    margin: 0.9em 0 !important;
+    text-align: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .vditor-reset .mermaid,
+  .vditor-reset .vditor-mermaid {
+    display: flex;
+    justify-content: center;
+    margin: 1em 0;
+    overflow-x: auto;
+  }
+
+  .vditor-ir .vditor-reset .vditor-ir__marker {
+    color: var(--mw-accent) !important;
+  }
+
+  .vditor-ir .vditor-reset .vditor-ir__marker--pre,
+  .vditor-ir .vditor-reset .vditor-ir__marker--heading {
+    color: var(--mw-muted) !important;
+  }
+
+  /* Vditor 默认在正文左侧标注 H1/H2；Typora 不在渲染态显示这类标签。 */
+  .vditor-ir .vditor-reset > h1::before,
+  .vditor-ir .vditor-reset > h2::before,
+  .vditor-ir .vditor-reset > h3::before,
+  .vditor-ir .vditor-reset > h4::before,
+  .vditor-ir .vditor-reset > h5::before,
+  .vditor-ir .vditor-reset > h6::before {
+    content: none !important;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--mw-accent) 24%, transparent);
+  }
+
+  /* Typora github.css 的正文行高是 1.6；Vditor 的 .vditor-ir .vditor-reset
+     选择器优先级更高，这里补一条同优先级的最终值。 */
+  .vditor-ir .vditor-reset {
+    line-height: 1.6 !important;
+  }
+
+  /* Vditor 的浮动提示/弹层保持可读，但不抢正文视觉。 */
+  .vditor-tip,
+  .vditor-panel {
+    font-family: var(--mw-body-font) !important;
+  }
+
+  /* HTML 块编辑态的 “HTML ✓ / Finish Editing” 浮层。
+     挂在 body 上而不是 contenteditable 里，避免被 Lute 序列化进 Markdown。 */
+  #mwHtmlChrome {
+    position: fixed;
+    z-index: 9999;
+    display: none;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    pointer-events: none;
+    font-family: var(--mw-body-font);
+  }
+
+  #mwHtmlChrome .mw-html-tag {
+    display: inline-flex;
+    align-items: center;
+    pointer-events: auto;
+    padding: 1px 6px 1px 7px;
+    border: 1px solid var(--mw-border);
+    border-radius: 3px;
+    background: var(--mw-bg);
+    color: var(--mw-muted);
+    font-size: 11px;
+    line-height: 16px;
+    letter-spacing: 0.2px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+  }
+
+  #mwHtmlChrome .mw-html-check {
+    margin-left: 4px;
+    color: #2f9e44;
+    font-weight: 700;
+  }
+
+  #mwHtmlChrome .mw-html-finish {
+    pointer-events: auto;
+    padding: 2px 9px;
+    border: 1px solid var(--mw-border);
+    border-radius: 3px;
+    background: var(--mw-bg);
+    color: var(--mw-fg);
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  }
+
+  #mwHtmlChrome .mw-html-finish:hover {
+    border-color: var(--mw-accent);
+    color: var(--mw-accent);
+  }
+
+  #mwHtmlChrome .mw-html-finish:active {
+    background: var(--mw-code-bg);
+  }
+
+  /* 拼写检查：用 CSS Custom Highlight 画红波浪线，不改动 Vditor 的 DOM。 */
+  ::highlight(mw-spell) {
+    text-decoration-line: underline;
+    text-decoration-style: wavy;
+    text-decoration-color: #e24646;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 2px;
+    text-decoration-skip-ink: none;
+  }
+
+  /* Fuwari 风格扩展指令：::github / :::note 等。
+     预览节点使用 Vditor 原生的 data-render="1" 约定，Lute 的 IR→Markdown
+     序列化会整块跳过它，因此不会把卡片或提示框文字混进源码。 */
+  .vditor-ir .mw-directive-host:not(.mw-directive-editing) {
+    font-size: 0 !important;
+    line-height: 0 !important;
+    color: transparent !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  .vditor-ir .mw-directive-host:not(.mw-directive-editing) > *:not(.mw-directive-preview) {
+    display: none !important;
+  }
+
+  .vditor-ir .mw-directive-hidden-source {
+    display: none !important;
+  }
+
+  .vditor-ir .mw-directive-host > .mw-directive-preview {
+    display: block;
+    width: 100%;
+    font-size: var(--mw-font-size, 16px);
+    line-height: 1.75;
+    color: var(--mw-fg);
+    font-family: var(--mw-body-font);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    white-space: normal;
+    box-sizing: border-box;
+  }
+
+  .vditor-ir .mw-directive-host.mw-directive-editing > .mw-directive-preview {
+    display: none !important;
+  }
+
+  .mw-directive-preview .mw-github-card {
+    margin: 12px 0;
+    padding: 14px 16px;
+    background: var(--mw-code-bg);
+    border: 1px solid var(--mw-border);
+    border-radius: 10px;
+    color: var(--mw-fg);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .vditor-ir .mw-directive-host:not(.mw-directive-editing) > .mw-directive-preview:hover .mw-github-card {
+    border-color: var(--mw-accent);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  }
+
+  .mw-github-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+
+  .mw-github-name {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+    font-size: 18px;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mw-github-owner { color: var(--mw-muted); font-weight: 400; }
+  .mw-github-sep { color: var(--mw-muted); }
+  .mw-github-repo { color: var(--mw-fg); font-weight: 700; }
+  .mw-github-mark {
+    flex: none;
+    padding: 1px 8px;
+    border: 1px solid var(--mw-border);
+    border-radius: 999px;
+    color: var(--mw-repo-color, var(--mw-muted));
+    border-color: color-mix(in srgb, var(--mw-repo-color, var(--mw-muted)) 35%, var(--mw-border));
+    font-size: 12px;
+  }
+  .mw-github-card { --mw-repo-color: #24292f; }
+  .mw-github-card.mw-gitee-card { --mw-repo-color: #c71d23; }
+  .mw-github-card.mw-gitcode-card { --mw-repo-color: #2f6feb; }
+  .mw-github-card.mw-gitlab-card { --mw-repo-color: #fc6d26; }
+  .mw-github-card.mw-bitbucket-card { --mw-repo-color: #0052cc; }
+  .mw-github-card.mw-codeberg-card { --mw-repo-color: #2185d0; }
+  .mw-github-card.mw-git-card { --mw-repo-color: var(--mw-accent); }
+  .mw-github-desc {
+    margin-bottom: 8px;
+    color: var(--mw-muted);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .mw-github-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    color: var(--mw-muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .mw-directive-preview .mw-admonition {
+    margin: 12px 0;
+    padding: 12px 14px 12px 15px;
+    border-left: 4px solid var(--mw-adm-color, #3b82f6);
+    border-radius: 8px;
+    background: var(--mw-code-bg);
+    background: color-mix(in srgb, var(--mw-adm-color, #3b82f6) 10%, var(--mw-bg));
+    color: var(--mw-fg);
+  }
+  .mw-admonition-note { --mw-adm-color: #3b82f6; }
+  .mw-admonition-tip { --mw-adm-color: #14b8a6; }
+  .mw-admonition-important { --mw-adm-color: #a855f7; }
+  .mw-admonition-warning { --mw-adm-color: #d97706; }
+  .mw-admonition-caution { --mw-adm-color: #dc2626; }
+  .mw-admonition-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    color: var(--mw-adm-color, #3b82f6);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  .mw-admonition-icon { font-size: 15px; line-height: 1; }
+  .mw-admonition-body { color: var(--mw-fg); font-size: 15px; line-height: 1.75; }
+  .mw-admonition-body > :first-child { margin-top: 0; }
+  .mw-admonition-body > :last-child { margin-bottom: 0; }
+  .mw-admonition-body p { margin: 0.45em 0; }
+  .mw-admonition-body pre {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    overflow-x: auto;
+    background: var(--mw-code-bg);
+  }
+  .mw-admonition-body code { font-family: var(--mw-mono-font); }
+  .mw-admonition-body :not(pre) > code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--mw-code-bg);
+    color: var(--mw-code-fg);
+  }
+  .mw-admonition-body ul,
+  .mw-admonition-body ol { margin: 0.4em 0; padding-left: 1.5em; }
+  .mw-admonition-body blockquote {
+    margin: 0.5em 0;
+    padding-left: 10px;
+    border-left: 3px solid var(--mw-border);
+    color: var(--mw-muted);
+  }
+</style>
+</head>
+<body>
+<div id="editor"></div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="qrc:/vditor/dict/typo.js"></script>
+<script src="qrc:/vditor/dict/en_US.aff.js"></script>
+<script src="qrc:/vditor/dict/en_US.dic.js"></script>
+<script src="qrc:/vditor/dist/index.min.js"></script>
+<script>
+  let vditor = null;
+  let bridge = null;
+  let pendingMarkdown = "";
+  let sourceMarkdown = "";
+  let pendingTheme = null;
+  let pendingReadOnly = false;
+  let tableSourceEditor = null;
+  let tableSourceInput = null;
+  let tableObserver = null;
+  let tableObserverRoot = null;
+  let applyingTableSource = false;
+  let tableSourceState = {
+    table: null,
+    row: null,
+    tableIndex: -1,
+    rowIndex: -1,
+    baseLine: "",
+    lastValidLine: "",
+    rowHtml: "",
+    dirty: false
+  };
+
+  function applyTheme(theme) {
+    if (!theme) return;
+    const root = document.documentElement;
+    const vars = {
+      "--mw-bg": theme.bg,
+      "--mw-fg": theme.fg,
+      "--mw-muted": theme.muted,
+      "--mw-accent": theme.accent,
+      "--mw-link": theme.link,
+      "--mw-code-bg": theme.codeBg,
+      "--mw-code-fg": theme.codeFg,
+      "--mw-border": theme.border,
+      "--mw-quote-bar": theme.quoteBar,
+      "--mw-body-font": theme.bodyFont,
+      "--mw-mono-font": theme.monoFont,
+      "--mw-font-size": theme.fontSize || "16px"
+    };
+    Object.keys(vars).forEach(function (key) {
+      if (vars[key]) root.style.setProperty(key, vars[key]);
+    });
+    if (vditor) {
+      try {
+        vditor.setTheme(theme.dark ? "dark" : "classic");
+      } catch (e) {
+        // 主题只影响外观，失败不应中断编辑。
+      }
+    }
+  }
+
+  function setMarkdown(markdown, caretLine, caretColumn) {
+    pendingMarkdown = markdown == null ? "" : String(markdown);
+    sourceMarkdown = pendingMarkdown;
+    if (vditor) {
+      vditor.setValue(pendingMarkdown, true);
+      if (caretLine != null && caretLine !== undefined) {
+        if (!mwRestoreSourceCaret(caretLine, caretColumn)) mwRestoreCaret();
+      } else {
+        mwRestoreCaret();
+      }
+      window.setTimeout(renderDirectives, 0);
+    }
+  }
+
+  function restoreCursorPosition(line, column) {
+    if (!vditor) return false;
+    var ok = mwRestoreSourceCaret(line, column);
+    if (!ok) {
+      try { vditor.focus(); } catch (e) { /* 忽略聚焦失败 */ }
+    }
+    return ok;
+  }
+
+  function getMarkdown() {
+    return vditor ? vditor.getValue() : pendingMarkdown;
+  }
+
+  function insertMarkdown(markdown) {
+    if (vditor) {
+      vditor.insertValue(markdown);
+      sourceMarkdown = vditor.getValue();
+      window.setTimeout(renderDirectives, 0);
+    }
+  }
+
+  function setReadOnly(readOnly) {
+    pendingReadOnly = !!readOnly;
+    if (pendingReadOnly) {
+      hideTableSourceEditor(true);
+    }
+    if (!vditor) return;
+    if (pendingReadOnly) vditor.disabled();
+    else vditor.enable();
+    window.setTimeout(renderDirectives, 0);
+  }
+
+  function focusEditor() {
+    if (!vditor) return;
+    try {
+      var inst = (vditor && vditor.vditor) ? vditor.vditor : vditor;
+      var root = inst && inst.ir && inst.ir.element;
+      var sel = window.getSelection();
+      if (root && sel && sel.rangeCount > 0 && sel.anchorNode && root.contains(sel.anchorNode)) {
+        try { root.focus({ preventScroll: true }); }
+        catch (e) { try { root.focus(); } catch (e2) {} }
+        scheduleCursorReport();
+        return;
+      }
+    } catch (e) {
+      // 回退到 Vditor 自带的 focus。
+    }
+    vditor.focus();
+  }
+
+  function setBaseDirectory(directory) {
+    var base = document.getElementById("vditor-base");
+    if (base && directory) base.href = directory;
+  }
+
+  /* Vditor 把 Markdown 中的行内 <img ...> 当作 html-inline marker，
+     默认只保留源码、不显示图片；这里补一个只读预览，原始源码不变。 */
+  function renderInlineHtmlImages(root) {
+    var scope = root || document.querySelector(".vditor-ir");
+    if (!scope) return;
+    var nodes = scope.querySelectorAll('.vditor-ir__node[data-type="html-inline"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.classList.contains("mw-inline-html-image-node")) continue;
+      var marker = node.querySelector(".vditor-ir__marker");
+      if (!marker) continue;
+      var raw = (marker.textContent || "").trim();
+      if (!/^<img\b/i.test(raw)) continue;
+      var parsed = new DOMParser().parseFromString(raw, "text/html");
+      var source = parsed.querySelector("img");
+      if (!source || !source.getAttribute("src")) continue;
+      var src = source.getAttribute("src").trim();
+      if (!src || /^javascript:/i.test(src)) continue;
+      var img = document.createElement("img");
+      img.setAttribute("src", src);
+      ["alt", "title", "width", "height"].forEach(function (name) {
+        var value = source.getAttribute(name);
+        if (value) img.setAttribute(name, value);
+      });
+      img.className = "mw-inline-html-image";
+      var preview = document.createElement("span");
+      preview.className = "mw-inline-html-preview";
+      preview.setAttribute("contenteditable", "false");
+      preview.appendChild(img);
+      node.appendChild(preview);
+      node.classList.add("mw-inline-html-image-node");
+    }
+  }
+
+  /* ===== Fuwari 风格扩展指令（::github / :::note 等） =====
+     ::github{repo="owner/repo"} 渲染为 GitHub 仓库卡片；
+     :::note / tip / important / warning / caution [label] ... ::: 渲染为提示框。
+     预览节点放在 IR 段落内，但带 Vditor 原生 data-render="1"：Lute 的
+     VditorIRDOM2Md() 会跳过这类节点，所以 getValue()/保存/复制仍得到原始指令。
+     非编辑态用 CSS 隐藏源码；点击预览切回源码编辑，光标离开后恢复预览。 */
+  var mwDirectiveScanning = false;
+  var mwDirectiveEditingHost = null;
+  var mwDirectiveGroups = [];
+  var mwDirectiveCleanList = [];
+  var mwDirectiveDomSig = "";
+  var mwRepoState = {};
+  var MW_REPO_PROVIDERS = {
+    github: { name: "GitHub", host: "github.com", nested: false },
+    gitee: { name: "Gitee", host: "gitee.com", nested: false },
+    gitcode: { name: "GitCode", host: "gitcode.com", nested: false },
+    gitlab: { name: "GitLab", host: "gitlab.com", nested: true },
+    bitbucket: { name: "Bitbucket", host: "bitbucket.org", nested: false },
+    codeberg: { name: "Codeberg", host: "codeberg.org", nested: false }
+  };
+  var MW_REPO_DIRECTIVES = {
+    github: true, gitee: true, gitcode: true, gitlab: true,
+    bitbucket: true, codeberg: true, repo: true
+  };
+  var MW_REPO_HOSTS = {
+    "github.com": "github", "gitee.com": "gitee", "gitcode.com": "gitcode",
+    "gitlab.com": "gitlab", "bitbucket.org": "bitbucket", "codeberg.org": "codeberg"
+  };
+  var MW_ADMONITION_TYPES = { note: true, tip: true, important: true, warning: true, caution: true };
+  var MW_ADMONITION_META = {
+    note: { label: "NOTE", icon: "ℹ️" },
+    tip: { label: "TIP", icon: "💡" },
+    important: { label: "IMPORTANT", icon: "❗" },
+    warning: { label: "WARNING", icon: "⚠️" },
+    caution: { label: "CAUTION", icon: "🛑" }
+  };
+
+  function mwEscapeHtml(text) {
+    return String(text == null ? "" : text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function mwDirectiveHash(text) {
+    var s = String(text == null ? "" : text);
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+      h = (((h << 5) + h) + s.charCodeAt(i)) >>> 0;
+    }
+    return h.toString(36) + ":" + s.length;
+  }
+
+  function mwRepoAttr(attrs, name) {
+    var re = new RegExp("(?:^|\\s)" + name + "\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)'|([^\\s}]+))");
+    var m = String(attrs || "").match(re);
+    if (!m) return "";
+    return String(m[1] || m[2] || m[3] || "").trim();
+  }
+
+  function mwRepoProviderInfo(provider) {
+    return MW_REPO_PROVIDERS[provider] || null;
+  }
+
+  function mwRepoInfoKey(info) {
+    return info.provider + ":" + info.repo;
+  }
+
+  function mwParseRepoLine(line) {
+    var t = String(line || "").trim();
+    var m = t.match(/^::([A-Za-z][A-Za-z0-9]*)\s*\{([\s\S]*)\}$/);
+    if (!m) return null;
+    var directive = m[1].toLowerCase();
+    if (!MW_REPO_DIRECTIVES[directive]) return null;
+    var attrs = m[2];
+    var raw = mwRepoAttr(attrs, "repo") || mwRepoAttr(attrs, "url");
+    if (!raw) return null;
+    var rawHost = "";
+    var rawPath = "";
+    if (/^git@/i.test(raw)) {
+      var gm = raw.match(/^git@([^\/:]+)[\/:](.+)$/i);
+      if (!gm) return null;
+      rawHost = gm[1].toLowerCase();
+      rawPath = gm[2];
+    } else if (/^https?:\/\//i.test(raw)) {
+      try {
+        var url = new URL(raw);
+        if (!url.hostname) return null;
+        rawHost = url.hostname.toLowerCase().replace(/^www\./, "");
+        rawPath = url.pathname || "";
+      } catch (e) {
+        return null;
+      }
+    } else {
+      var slash = raw.indexOf("/");
+      var first = slash > 0 ? raw.slice(0, slash).toLowerCase() : "";
+      if (slash > 0 && MW_REPO_HOSTS[first]) {
+        rawHost = first;
+        rawPath = raw.slice(slash + 1);
+      } else {
+        rawPath = raw;
+      }
+    }
+    rawPath = rawPath.replace(/^\/+|\/+$/g, "");
+    if (/\.git$/i.test(rawPath)) rawPath = rawPath.slice(0, -4);
+    var segments = rawPath.split("/").filter(function (s) { return !!s; });
+    if (segments.length < 2) return null;
+    for (var i = 0; i < segments.length; i++) {
+      if (segments[i] === "." || segments[i] === ".." ||
+          !/^[A-Za-z0-9_.-]+$/.test(segments[i])) return null;
+    }
+    var provider = "";
+    var host = rawHost;
+    if (rawHost) {
+      if (MW_REPO_HOSTS[rawHost]) provider = MW_REPO_HOSTS[rawHost];
+      else provider = "git";
+    } else {
+      var hint = mwRepoAttr(attrs, "provider") || mwRepoAttr(attrs, "host");
+      var hintKey = hint.toLowerCase();
+      if (hintKey) {
+        if (MW_REPO_PROVIDERS[hintKey]) provider = hintKey;
+        else if (MW_REPO_HOSTS[hintKey]) provider = MW_REPO_HOSTS[hintKey];
+        else if (hintKey.indexOf(".") >= 0) { provider = "git"; host = hintKey; }
+      }
+      if (!provider) {
+        if (directive !== "repo") provider = directive;
+        else provider = "github";
+      }
+    }
+    if (provider !== "git") {
+      var info = mwRepoProviderInfo(provider);
+      if (!info) return null;
+      if (!info.nested && segments.length !== 2) return null;
+      if (!host) host = info.host;
+    } else if (!host) {
+      return null;
+    }
+    return {
+      provider: provider,
+      repo: segments.join("/"),
+      host: host,
+      name: provider === "git" ? host : (mwRepoProviderInfo(provider).name || provider)
+    };
+  }
+
+  function mwParseAdmonitionLine(line) {
+    var t = String(line || "").trim();
+    if (t.indexOf(":::") !== 0 || t.indexOf("::::") === 0) return null;
+    var rest = t.slice(3).trim();
+    var m = rest.match(/^([A-Za-z]+)/);
+    if (!m) return null;
+    var type = m[1].toLowerCase();
+    if (!MW_ADMONITION_TYPES[type]) return null;
+    rest = rest.slice(m[0].length).trim();
+    var label = "";
+    while (rest.length) {
+      if (rest.charAt(0) === "[") {
+        var end = rest.indexOf("]");
+        if (end < 0) return null;
+        if (!label) label = rest.slice(1, end).trim();
+        rest = rest.slice(end + 1).trim();
+      } else if (rest.charAt(0) === "{") {
+        var bend = rest.indexOf("}");
+        if (bend < 0) return null;
+        rest = rest.slice(bend + 1).trim();
+      } else {
+        return null;
+      }
+    }
+    return { type: type, label: label };
+  }
+
+  function mwParseMarkdownDirectives(markdown) {
+    var lines = String(markdown == null ? "" : markdown).replace(/\r/g, "").split("\n");
+    var out = [];
+    var inFence = false;
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (t.indexOf("```") === 0) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      var repoInfo = mwParseRepoLine(t);
+      if (repoInfo) {
+        out.push({
+          kind: "repo",
+          provider: repoInfo.provider,
+          repo: repoInfo.repo,
+          repoHost: repoInfo.host,
+          repoName: repoInfo.name,
+          opener: t,
+          start: i,
+          end: i,
+          inner: ""
+        });
+        continue;
+      }
+      var adm = mwParseAdmonitionLine(t);
+      if (!adm) continue;
+      var close = -1;
+      var fence = false;
+      for (var k = i + 1; k < lines.length; k++) {
+        var lt = lines[k].trim();
+        if (lt.indexOf("```") === 0) {
+          fence = !fence;
+          continue;
+        }
+        if (!fence && lt === ":::") {
+          close = k;
+          break;
+        }
+      }
+      if (close < 0) continue;
+      out.push({
+        kind: "admonition",
+        type: adm.type,
+        label: adm.label,
+        opener: t,
+        start: i,
+        end: close,
+        inner: lines.slice(i + 1, close).join("\n")
+      });
+      i = close;
+    }
+    return out;
+  }
+
+  function mwDirectiveNodeText(node) {
+    if (!node) return "";
+    if (node.nodeType === 3) return node.nodeValue || "";
+    if (node.nodeType !== 1) return "";
+    if (node.classList &&
+        (node.classList.contains("mw-directive-preview") ||
+         node.classList.contains("mw-inline-html-preview"))) {
+      return "";
+    }
+    if (node.nodeName === "BR") return "\n";
+    var out = "";
+    for (var i = 0; i < node.childNodes.length; i++) {
+      out += mwDirectiveNodeText(node.childNodes[i]);
+    }
+    return out;
+  }
+
+  function mwBlockSourceText(block) {
+    return mwDirectiveNodeText(block).replace(/\u200b/g, "").replace(/\r/g, "");
+  }
+
+  function mwIsParagraphLike(block) {
+    return !!block && block.nodeType === 1 && block.tagName === "P";
+  }
+
+  function mwIsCodeLikeBlock(block) {
+    if (!block || block.nodeType !== 1) return false;
+    var dt = (block.getAttribute && block.getAttribute("data-type")) || "";
+    if (/code|math/i.test(dt)) return true;
+    if (block.classList && block.classList.contains("vditor-ir__node")) {
+      var child = block.firstElementChild;
+      if (child && child.getAttribute &&
+          /code-block|math-block/i.test(child.getAttribute("data-type") || "")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function mwCollectDirectiveGroups(irEl) {
+    var blocks = [];
+    for (var b = 0; b < irEl.children.length; b++) {
+      var child = irEl.children[b];
+      if (child.nodeType === 1 && !child.classList.contains("mw-directive-preview")) {
+        blocks.push(child);
+      }
+    }
+    var groups = [];
+    for (var i = 0; i < blocks.length;) {
+      var block = blocks[i];
+      var raw = mwBlockSourceText(block);
+      var lines = raw.split("\n");
+      var firstLine = (lines[0] || "").trim();
+      if (mwIsParagraphLike(block)) {
+        var trimmedAll = raw.trim();
+        var repoInfo = mwParseRepoLine(trimmedAll);
+        if (repoInfo && trimmedAll.indexOf("\n") < 0) {
+          groups.push({
+            kind: "repo",
+            provider: repoInfo.provider,
+            repo: repoInfo.repo,
+            repoHost: repoInfo.host,
+            repoName: repoInfo.name,
+            opener: trimmedAll,
+            host: block,
+            blocks: [block],
+            hidden: [],
+            fallbackInner: ""
+          });
+          i++;
+          continue;
+        }
+        var adm = mwParseAdmonitionLine(firstLine);
+        if (adm) {
+          var closesInSelf = false;
+          for (var l = 1; l < lines.length; l++) {
+            if (lines[l].trim() === ":::") {
+              closesInSelf = true;
+              break;
+            }
+          }
+          var endIdx = -1;
+          if (closesInSelf) {
+            endIdx = i;
+          } else {
+            for (var k = i + 1; k < blocks.length; k++) {
+              if (mwIsCodeLikeBlock(blocks[k])) continue;
+              var txt = mwBlockSourceText(blocks[k]);
+              var ls = txt.split("\n");
+              var hasClose = false;
+              for (var j = 0; j < ls.length; j++) {
+                if (ls[j].trim() === ":::") {
+                  hasClose = true;
+                  break;
+                }
+              }
+              if (hasClose) {
+                endIdx = k;
+                break;
+              }
+            }
+          }
+          if (endIdx >= 0) {
+            var groupBlocks = blocks.slice(i, endIdx + 1);
+            var fallbackInner = "";
+            if (groupBlocks.length === 1) {
+              var allLines = raw.split("\n");
+              var closeLineIdx = -1;
+              for (var c = allLines.length - 1; c >= 1; c--) {
+                if (allLines[c].trim() === ":::") {
+                  closeLineIdx = c;
+                  break;
+                }
+              }
+              if (closeLineIdx > 0) {
+                fallbackInner = allLines.slice(1, closeLineIdx).join("\n");
+              }
+            } else {
+              for (var g = 1; g < groupBlocks.length; g++) {
+                var gt = mwBlockSourceText(groupBlocks[g]);
+                var gl = gt.split("\n");
+                if (g === groupBlocks.length - 1) {
+                  for (var q = gl.length - 1; q >= 0; q--) {
+                    if (gl[q].trim() === ":::") {
+                      gl.splice(q, 1);
+                      break;
+                    }
+                  }
+                }
+                if (fallbackInner) fallbackInner += "\n\n";
+                fallbackInner += gl.join("\n");
+              }
+            }
+            groups.push({
+              kind: "admonition",
+              type: adm.type,
+              label: adm.label,
+              opener: firstLine,
+              host: block,
+              blocks: groupBlocks,
+              hidden: groupBlocks.slice(1),
+              fallbackInner: fallbackInner
+            });
+            i = endIdx + 1;
+            continue;
+          }
+        }
+      }
+      i++;
+    }
+    return groups;
+  }
+
+  function mwDirectiveDomSignature(groups) {
+    var parts = [];
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var texts = [];
+      for (var j = 0; j < g.blocks.length; j++) {
+        texts.push(mwBlockSourceText(g.blocks[j]));
+      }
+      parts.push(g.kind + "|" + g.opener + "|" + texts.join("\u0001"));
+    }
+    return parts.join("\u0002");
+  }
+
+  function mwFindCleanDirective(group, used) {
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < mwDirectiveCleanList.length; i++) {
+        if (used[i]) continue;
+        var d = mwDirectiveCleanList[i];
+        if (d.kind !== group.kind) continue;
+        if (pass === 0 && d.opener !== group.opener) continue;
+        used[i] = true;
+        return d;
+      }
+    }
+    return null;
+  }
+
+  function mwFormatCompactNumber(n) {
+    var value = Number(n) || 0;
+    try {
+      return Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
+        .format(value).replace(/\u202f/g, "");
+    } catch (e) {
+      return String(value);
+    }
+  }
+
+  function mwRepoStatsHtml(info) {
+    var st = mwRepoState[mwRepoInfoKey(info)];
+    if (!st || st.status !== "ok" || !st.data) return "";
+    var d = st.data;
+    var bits = [];
+    if (typeof d.stars === "number") {
+      bits.push("★ " + mwFormatCompactNumber(d.stars));
+    }
+    if (typeof d.forks === "number") {
+      bits.push("⑂ " + mwFormatCompactNumber(d.forks));
+    }
+    if (d.license) {
+      bits.push("⚖ " + mwEscapeHtml(d.license));
+    }
+    if (d.language) {
+      bits.push("● " + mwEscapeHtml(d.language));
+    }
+    return bits.join("&nbsp;&nbsp;");
+  }
+
+  function mwNormalizeRepoData(provider, data) {
+    var d = data || {};
+    var license = "";
+    var rawLic = d.license;
+    if (typeof rawLic === "string") {
+      license = rawLic;
+    } else if (rawLic && typeof rawLic === "object") {
+      license = rawLic.spdx_id || rawLic.name || rawLic.key || "";
+    }
+    if (/^(noassertion|other)$/i.test(String(license || "").trim())) license = "";
+    var stars = null;
+    if (typeof d.stargazers_count === "number") stars = d.stargazers_count;
+    else if (typeof d.star_count === "number") stars = d.star_count;
+    else if (typeof d.stars_count === "number") stars = d.stars_count;
+    var forks = null;
+    if (typeof d.forks_count === "number") forks = d.forks_count;
+    if (provider === "bitbucket") {
+      // Bitbucket 2.0 仓库信息没有统一的星标/Fork 计数字段，只保留描述和语言。
+      stars = null;
+      forks = null;
+    }
+    var lang = typeof d.language === "string" ? d.language : "";
+    var desc = "";
+    if (typeof d.description === "string") {
+      desc = d.description.replace(/:[A-Za-z0-9_+-]+:/g, "").trim();
+    }
+    return {
+      description: desc,
+      stars: stars,
+      forks: forks,
+      license: license,
+      language: lang
+    };
+  }
+
+  function mwRepoDisplayInfo(group) {
+    var meta = mwRepoProviderInfo(group.provider);
+    var host = group.repoHost || (meta ? meta.host : "github.com");
+    var display = group.repoName || (meta ? meta.name : group.provider);
+    return {
+      provider: group.provider,
+      repo: group.repo,
+      repoHost: host,
+      repoName: display
+    };
+  }
+
+  function mwBuildRepoPreviewHtml(group) {
+    var info = mwRepoDisplayInfo(group);
+    var repo = info.repo;
+    var slash = repo.indexOf("/");
+    var owner = slash >= 0 ? repo.slice(0, slash) : repo;
+    var name = slash >= 0 ? repo.slice(slash + 1) : "";
+    var st = mwRepoState[mwRepoInfoKey(info)];
+    var desc = info.repoName + " 开源仓库";
+    if (st && st.status === "ok" && st.data && st.data.description) {
+      desc = st.data.description;
+    }
+    var stats = mwRepoStatsHtml(info);
+    var classes = "mw-github-card mw-repo-card mw-" + info.provider + "-card";
+    return '<div class="' + mwEscapeHtml(classes) + '" data-repo="' + mwEscapeHtml(repo)
+      + '" data-provider="' + mwEscapeHtml(info.provider)
+      + '" data-host="' + mwEscapeHtml(info.repoHost) + '">'
+      + '<div class="mw-github-head"><div class="mw-github-name">'
+      + '<span class="mw-github-owner">' + mwEscapeHtml(owner) + '</span>'
+      + '<span class="mw-github-sep">/</span>'
+      + '<span class="mw-github-repo">' + mwEscapeHtml(name) + '</span>'
+      + '</div><span class="mw-github-mark">' + mwEscapeHtml(info.repoName) + '</span></div>'
+      + '<div class="mw-github-desc">' + mwEscapeHtml(desc) + '</div>'
+      + '<div class="mw-github-meta"><span class="mw-github-url">'
+      + mwEscapeHtml(info.repoHost) + '/'
+      + mwEscapeHtml(repo) + '</span>'
+      + (stats ? '<span class="mw-github-stats">' + stats + '</span>' : '')
+      + '</div></div>';
+  }
+
+  function mwSanitizeDirectiveHtml(html) {
+    var doc = new DOMParser().parseFromString(
+      '<div id="mw-directive-root">' + String(html || "") + '</div>', "text/html");
+    var root = doc.getElementById("mw-directive-root");
+    if (!root) return "";
+    var blocked = root.querySelectorAll("script,style,iframe,object,embed,link,meta,form");
+    for (var i = 0; i < blocked.length; i++) blocked[i].remove();
+    var all = root.querySelectorAll("*");
+    for (var j = 0; j < all.length; j++) {
+      var el = all[j];
+      var attrs = Array.prototype.slice.call(el.attributes || []);
+      for (var a = 0; a < attrs.length; a++) {
+        var nm = attrs[a].name;
+        var val = attrs[a].value || "";
+        if (/^on/i.test(nm) ||
+            (/^(href|src)$/i.test(nm) && /^\s*javascript:/i.test(val))) {
+          el.removeAttribute(nm);
+        }
+      }
+    }
+    return root.innerHTML;
+  }
+
+  function mwBuildAdmonitionPreviewHtml(group, descriptor) {
+    var meta = MW_ADMONITION_META[group.type] || MW_ADMONITION_META.note;
+    var label = (descriptor && descriptor.label) || group.label || "";
+    var inner = descriptor ? descriptor.inner : group.fallbackInner;
+    var bodyHtml = "";
+    try {
+      if (inner && inner.trim() && vditor && vditor.vditor && vditor.vditor.lute) {
+        bodyHtml = vditor.vditor.lute.Md2HTML(inner);
+      }
+    } catch (e) {
+      bodyHtml = "";
+    }
+    bodyHtml = mwSanitizeDirectiveHtml(bodyHtml);
+    return '<div class="mw-admonition mw-admonition-' + mwEscapeHtml(group.type) + '">'
+      + '<div class="mw-admonition-title"><span class="mw-admonition-icon">' + meta.icon + '</span>'
+      + '<span class="mw-admonition-label">' + mwEscapeHtml(label || meta.label) + '</span></div>'
+      + '<div class="mw-admonition-body">' + bodyHtml + '</div></div>';
+  }
+
+  function mwRefreshRepoPreviews(info) {
+    var key = mwRepoInfoKey(info);
+    var st = mwRepoState[key];
+    if (!st || st.status !== "ok" || !st.data) return;
+    var cards = document.querySelectorAll(".mw-repo-card");
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      if (card.getAttribute("data-repo") !== info.repo) continue;
+      if (card.getAttribute("data-provider") !== info.provider) continue;
+      var descEl = card.querySelector(".mw-github-desc");
+      if (descEl && st.data.description) {
+        descEl.textContent = st.data.description;
+      }
+      var metaEl = card.querySelector(".mw-github-meta");
+      if (metaEl) {
+        var statsEl = metaEl.querySelector(".mw-github-stats");
+        var statsHtml = mwRepoStatsHtml(info);
+        if (!statsEl && statsHtml) {
+          statsEl = document.createElement("span");
+          statsEl.className = "mw-github-stats";
+          metaEl.appendChild(statsEl);
+        }
+        if (statsEl) statsEl.innerHTML = statsHtml;
+      }
+    }
+  }
+
+  function mwRepoApiUrl(info) {
+    var repo = info.repo;
+    switch (info.provider) {
+    case "github": return "https://api.github.com/repos/" + repo;
+    case "gitee": return "https://gitee.com/api/v5/repos/" + repo;
+    case "gitcode": return "https://api.gitcode.com/api/v5/repos/" + repo;
+    case "gitlab": return "https://gitlab.com/api/v4/projects/" + encodeURIComponent(repo);
+    case "bitbucket": return "https://api.bitbucket.org/2.0/repositories/" + repo;
+    case "codeberg": return "https://codeberg.org/api/v1/repos/" + repo;
+    default: return "";
+    }
+  }
+
+  function mwEnsureRepoFetch(group) {
+    var info = mwRepoDisplayInfo(group);
+    var key = mwRepoInfoKey(info);
+    if (Object.prototype.hasOwnProperty.call(mwRepoState, key)) return;
+    var apiUrl = mwRepoApiUrl(info);
+    if (!apiUrl || typeof fetch !== "function") {
+      mwRepoState[key] = { status: "error" };
+      return;
+    }
+    mwRepoState[key] = { status: "loading" };
+    var controller = null;
+    var timer = 0;
+    var options = {
+      headers: { "Accept": "application/json" },
+      referrerPolicy: "no-referrer"
+    };
+    try {
+      if (typeof AbortController === "function") {
+        controller = new AbortController();
+        options.signal = controller.signal;
+        timer = window.setTimeout(function () { controller.abort(); }, 8000);
+      }
+    } catch (e) {
+      controller = null;
+    }
+    fetch(apiUrl, options).then(function (resp) {
+      if (!resp.ok) throw new Error("http " + resp.status);
+      return resp.json();
+    }).then(function (data) {
+      if (timer) window.clearTimeout(timer);
+      mwRepoState[key] = {
+        status: "ok",
+        data: mwNormalizeRepoData(info.provider, data || {})
+      };
+      mwRefreshRepoPreviews(info);
+    }).catch(function () {
+      if (timer) window.clearTimeout(timer);
+      mwRepoState[key] = { status: "error" };
+    });
+  }
+
+  function mwFindDirectivePreview(host) {
+    for (var i = 0; i < host.children.length; i++) {
+      if (host.children[i].classList &&
+          host.children[i].classList.contains("mw-directive-preview")) {
+        return host.children[i];
+      }
+    }
+    return null;
+  }
+
+  function mwEnsureDirectivePreview(host) {
+    var preview = mwFindDirectivePreview(host);
+    if (preview) return preview;
+    preview = document.createElement("span");
+    preview.className = "vditor-ir__preview mw-directive-preview";
+    preview.setAttribute("data-render", "1");
+    preview.setAttribute("contenteditable", "false");
+    host.insertBefore(preview, host.firstChild);
+    return preview;
+  }
+
+  function mwIsEditorReadOnly(irEl) {
+    if (pendingReadOnly) return true;
+    if (!irEl) return true;
+    return irEl.getAttribute("contenteditable") === "false";
+  }
+
+  function mwDirectiveSelectionElement(irEl) {
+    var sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    var node = sel.getRangeAt(0).startContainer;
+    if (!node) return null;
+    var el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el || !irEl.contains(el)) return null;
+    return el;
+  }
+
+  function mwGroupContainsElement(group, el) {
+    if (!group || !el) return false;
+    for (var i = 0; i < group.blocks.length; i++) {
+      if (group.blocks[i] === el || group.blocks[i].contains(el)) return true;
+    }
+    return false;
+  }
+
+  function mwExitDirectiveEditing() {
+    if (!mwDirectiveEditingHost) return;
+    var oldHost = mwDirectiveEditingHost;
+    var hidden = oldHost._mwHiddenBlocks || [];
+    mwDirectiveEditingHost = null;
+    if (oldHost.isConnected) {
+      oldHost.classList.remove("mw-directive-editing");
+      for (var i = 0; i < hidden.length; i++) {
+        if (hidden[i] && hidden[i].isConnected) {
+          hidden[i].classList.add("mw-directive-hidden-source");
+        }
+      }
+    }
+  }
+
+  function mwPlaceCaretInDirectiveHost(host) {
+    if (!host || !vditor) return;
+    try { vditor.focus(); } catch (e) { /* 焦点切换失败不影响源码显示 */ }
+    var range = document.createRange();
+    var lastText = null;
+    var walk = function (node) {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        if (node.nodeValue && node.nodeValue.length) lastText = node;
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.classList && node.classList.contains("mw-directive-preview")) return;
+      if (node.nodeName === "BR") return;
+      for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+    };
+    walk(host);
+    if (lastText) {
+      range.setStart(lastText, lastText.nodeValue.length);
+      range.collapse(true);
+    } else {
+      range.selectNodeContents(host);
+      range.collapse(false);
+    }
+    var sel = window.getSelection();
+    if (!sel) return;
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function mwEnterDirectiveEditing(host, moveCaret) {
+    if (!host || !vditor || !vditor.vditor || !vditor.vditor.ir) return;
+    var irEl = vditor.vditor.ir.element;
+    if (mwIsEditorReadOnly(irEl)) return;
+    if (mwDirectiveEditingHost && mwDirectiveEditingHost !== host) mwExitDirectiveEditing();
+    var hidden = host._mwHiddenBlocks || [];
+    mwDirectiveEditingHost = host;
+    host.classList.add("mw-directive-host", "mw-directive-editing");
+    for (var i = 0; i < hidden.length; i++) {
+      if (hidden[i]) hidden[i].classList.remove("mw-directive-hidden-source");
+    }
+    if (moveCaret) mwPlaceCaretInDirectiveHost(host);
+  }
+
+  function mwSyncDirectiveEditing(irEl, readOnly) {
+    if (readOnly) {
+      mwExitDirectiveEditing();
+      return;
+    }
+    if (mwDirectiveEditingHost && !mwDirectiveEditingHost.isConnected) {
+      mwDirectiveEditingHost = null;
+    }
+    var selEl = mwDirectiveSelectionElement(irEl);
+    var group = null;
+    if (selEl) {
+      for (var i = 0; i < mwDirectiveGroups.length; i++) {
+        if (mwGroupContainsElement(mwDirectiveGroups[i], selEl)) {
+          group = mwDirectiveGroups[i];
+          break;
+        }
+      }
+    }
+    if (group) {
+      if (mwDirectiveEditingHost !== group.host) mwEnterDirectiveEditing(group.host, false);
+    } else if (mwDirectiveEditingHost) {
+      mwExitDirectiveEditing();
+    }
+  }
+
+  function renderDirectives() {
+    if (mwDirectiveScanning || !vditor || !vditor.vditor || !vditor.vditor.ir ||
+        !vditor.vditor.ir.element) {
+      return;
+    }
+    mwDirectiveScanning = true;
+    try {
+      var irEl = vditor.vditor.ir.element;
+      var groups = mwCollectDirectiveGroups(irEl);
+      mwDirectiveGroups = groups;
+      var domSig = mwDirectiveDomSignature(groups);
+      if (domSig !== mwDirectiveDomSig) {
+        mwDirectiveDomSig = domSig;
+        try {
+          mwDirectiveCleanList = mwParseMarkdownDirectives(getMarkdown());
+        } catch (e) {
+          mwDirectiveCleanList = [];
+        }
+      } else if (!groups.length) {
+        mwDirectiveCleanList = [];
+      }
+
+      var readOnly = mwIsEditorReadOnly(irEl);
+      mwSyncDirectiveEditing(irEl, readOnly);
+
+      var usedClean = {};
+      var keepHosts = new Set();
+      var keepHidden = new Set();
+      for (var i = 0; i < groups.length; i++) {
+        var group = groups[i];
+        if (group.host === mwDirectiveEditingHost) {
+          group.host.classList.add("mw-directive-host", "mw-directive-editing");
+          group.host._mwHiddenBlocks = group.hidden.slice();
+          keepHosts.add(group.host);
+          for (var eh = 0; eh < group.hidden.length; eh++) keepHidden.add(group.hidden[eh]);
+          continue;
+        }
+        keepHosts.add(group.host);
+        group.host.classList.add("mw-directive-host");
+        group.host.classList.remove("mw-directive-editing");
+        group.host._mwHiddenBlocks = group.hidden.slice();
+
+        var descriptor = mwFindCleanDirective(group, usedClean);
+        var innerForSig = group.kind === "repo"
+          ? group.provider + "|" + group.repo + "|" + group.repoHost
+          : (descriptor ? descriptor.inner : group.fallbackInner);
+        var labelForSig = (descriptor && descriptor.label) || group.label || "";
+        var sigHash = mwDirectiveHash(group.kind + "|" + innerForSig + "|" + labelForSig);
+
+        var preview = mwEnsureDirectivePreview(group.host);
+        if (preview.getAttribute("data-mw-sig") !== sigHash) {
+          preview.setAttribute("data-mw-sig", sigHash);
+          preview.className = "vditor-ir__preview mw-directive-preview " +
+            (group.kind === "repo"
+              ? "mw-github-preview mw-repo-preview"
+              : ("mw-admonition-preview mw-admonition-preview-" + group.type));
+          preview.innerHTML = group.kind === "repo"
+            ? mwBuildRepoPreviewHtml(group)
+            : mwBuildAdmonitionPreviewHtml(group, descriptor);
+        }
+        if (group.kind === "repo") mwEnsureRepoFetch(group);
+
+        for (var h = 0; h < group.hidden.length; h++) {
+          group.hidden[h].classList.add("mw-directive-hidden-source");
+          keepHidden.add(group.hidden[h]);
+        }
+      }
+
+      var oldHosts = irEl.querySelectorAll(".mw-directive-host");
+      for (var oh = 0; oh < oldHosts.length; oh++) {
+        var oldHost = oldHosts[oh];
+        if (keepHosts.has(oldHost)) continue;
+        oldHost.classList.remove("mw-directive-host", "mw-directive-editing");
+        var oldPreview = mwFindDirectivePreview(oldHost);
+        if (oldPreview) oldPreview.remove();
+        oldHost._mwHiddenBlocks = [];
+      }
+      var oldHidden = irEl.querySelectorAll(".mw-directive-hidden-source");
+      for (var od = 0; od < oldHidden.length; od++) {
+        if (!keepHidden.has(oldHidden[od])) {
+          oldHidden[od].classList.remove("mw-directive-hidden-source");
+        }
+      }
+      if (mwDirectiveEditingHost && !keepHosts.has(mwDirectiveEditingHost)) {
+        mwExitDirectiveEditing();
+      }
+    } finally {
+      mwDirectiveScanning = false;
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var preview = target.closest(".mw-directive-preview");
+    if (!preview) return;
+    var host = preview.closest(".mw-directive-host");
+    if (!host) return;
+    if (!vditor || !vditor.vditor || !vditor.vditor.ir) return;
+    if (mwIsEditorReadOnly(vditor.vditor.ir.element)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    mwEnterDirectiveEditing(host, true);
+  }, true);
+
+  document.addEventListener("selectionchange", function () {
+    if (!vditor || !vditor.vditor || !vditor.vditor.ir || !vditor.vditor.ir.element) return;
+    var irEl = vditor.vditor.ir.element;
+    mwSyncDirectiveEditing(irEl, mwIsEditorReadOnly(irEl));
+  });
+
+  function tableCellText(cell) {
+    // textContent 会保留 Vditor IR 节点里的隐藏 Markdown 标记
+    // （例如 ** 粗体、反引号、链接括号），比 innerText 更适合做源码行。
+    return (cell.textContent || "")
+      .replace(/\u200b/g, "")
+      .replace(/\r/g, "")
+      .replace(/\n+/g, " ")
+      .trim()
+      .replace(/\|/g, "\\|");
+  }
+
+  function tableAlignment(cell) {
+    const align = window.getComputedStyle(cell).textAlign;
+    if (align === "center") return ":---:";
+    if (align === "right") return "---:";
+    return "---";
+  }
+
+  function tableSourceLine(table, row) {
+    const cells = Array.from(row.children);
+    return "| " + cells.map(tableCellText).join(" | ") + " |";
+  }
+
+  function parseTableSourceLine(line) {
+    let body = String(line == null ? "" : line).trim();
+    if (body.startsWith("|")) body = body.slice(1);
+    if (body.endsWith("|")) body = body.slice(0, -1);
+
+    const cells = [];
+    let cell = "";
+    for (let i = 0; i < body.length; i++) {
+      const ch = body.charAt(i);
+      if (ch === "\\" && body.charAt(i + 1) === "|") {
+        cell += "|";
+        i++;
+        continue;
+      }
+      if (ch === "|") {
+        cells.push(cell.trim());
+        cell = "";
+        continue;
+      }
+      cell += ch;
+    }
+    cells.push(cell.trim());
+    return cells;
+  }
+
+  function ensureTableSourceEditor() {
+    if (tableSourceEditor) return;
+
+    const box = document.createElement("div");
+    box.className = "mw-table-source-editor";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "表格当前行源码");
+
+    const label = document.createElement("span");
+    label.className = "mw-table-source-label";
+    label.textContent = "源码行";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", "编辑当前表格行的 Markdown 源码");
+
+    box.appendChild(label);
+    box.appendChild(input);
+    document.body.appendChild(box);
+
+    tableSourceEditor = box;
+    tableSourceInput = input;
+
+    input.addEventListener("input", handleTableSourceInput);
+    input.addEventListener("keydown", handleTableSourceKeyDown);
+    input.addEventListener("blur", handleTableSourceBlur);
+  }
+
+  function ensureTableObserver() {
+    const root = document.querySelector(".vditor-ir");
+    if (!root) return;
+    if (tableObserver && tableObserverRoot === root) return;
+    if (tableObserver) tableObserver.disconnect();
+    tableObserverRoot = root;
+    tableObserver = new MutationObserver(function (mutations) {
+      if (applyingTableSource || isTableSourceActive()) return;
+      let cell = null;
+      for (let i = 0; i < mutations.length; i++) {
+        let node = mutations[i].target;
+        if (node.nodeType === 3) node = node.parentElement;
+        const candidate = node && node.closest ? node.closest("td,th") : null;
+        if (candidate) {
+          cell = candidate;
+          break;
+        }
+      }
+      if (cell) {
+        window.setTimeout(function () { updateTableSourceAt(cell); }, 0);
+      }
+    });
+    tableObserver.observe(root, {
+      subtree: true,
+      childList: true,
+      characterData: true
+    });
+  }
+
+  function isTableSourceActive() {
+    return !!(tableSourceInput && document.activeElement === tableSourceInput);
+  }
+
+  function resolveSourceTable() {
+    if (tableSourceState.table && tableSourceState.table.isConnected)
+      return tableSourceState.table;
+    const tables = Array.from(document.querySelectorAll("table[data-type='table']"));
+    const table = tables[tableSourceState.tableIndex] || null;
+    tableSourceState.table = table;
+    return table;
+  }
+
+  function resolveSourceRow() {
+    const table = resolveSourceTable();
+    if (!table) return null;
+    let row = tableSourceState.row;
+    if (!row || !row.isConnected || !table.contains(row)) {
+      row = table.rows[tableSourceState.rowIndex] || null;
+      tableSourceState.row = row;
+    }
+    return row;
+  }
+
+  function positionTableSourceEditor() {
+    if (!tableSourceEditor || tableSourceEditor.style.display === "none")
+      return;
+    const table = resolveSourceTable();
+    if (!table) {
+      hideTableSourceEditor(true);
+      return;
+    }
+
+    const tableRect = table.getBoundingClientRect();
+    const content = document.querySelector(".vditor-content");
+    if (!content) return;
+    const contentRect = content.getBoundingClientRect();
+    if (tableRect.bottom < contentRect.top || tableRect.top > contentRect.bottom) {
+      // 表格滚出正文区域时不要让浮层漂在侧栏上。
+      if (!isTableSourceActive()) tableSourceEditor.style.display = "none";
+      return;
+    }
+
+    const height = tableSourceEditor.offsetHeight || 28;
+    const editorLeft = Math.max(8, tableRect.left);
+    const maxWidth = Math.max(280, window.innerWidth - editorLeft - 12);
+    const width = Math.min(Math.max(tableRect.width, 520), maxWidth);
+    let top = tableRect.top - height - 5;
+    if (top < 4) top = tableRect.bottom + 5;
+
+    tableSourceEditor.style.left = editorLeft + "px";
+    tableSourceEditor.style.top = top + "px";
+    tableSourceEditor.style.width = width + "px";
+  }
+
+  function scheduleTableSourcePosition() {
+    if (tableSourceState.positionPending) return;
+    tableSourceState.positionPending = true;
+    window.requestAnimationFrame(function () {
+      tableSourceState.positionPending = false;
+      positionTableSourceEditor();
+    });
+  }
+
+  function hideTableSourceEditor(force) {
+    if (!tableSourceEditor) return;
+    if (!force && isTableSourceActive()) return;
+    tableSourceEditor.style.display = "none";
+    tableSourceEditor.removeAttribute("data-invalid");
+    if (tableSourceInput && document.activeElement === tableSourceInput)
+      tableSourceInput.blur();
+    tableSourceState.table = null;
+    tableSourceState.row = null;
+    tableSourceState.dirty = false;
+  }
+
+  function showTableSource(table, row) {
+    if (pendingReadOnly || !table || !row) {
+      hideTableSourceEditor(true);
+      return;
+    }
+    if (!tableSourceInput) ensureTableSourceEditor();
+    ensureTableObserver();
+
+    const active = isTableSourceActive();
+    if (active) return;
+
+    const line = tableSourceLine(table, row);
+    tableSourceState.table = table;
+    tableSourceState.row = row;
+    tableSourceState.tableIndex = Array.from(
+      document.querySelectorAll("table[data-type='table']")
+    ).indexOf(table);
+    tableSourceState.rowIndex = Array.from(table.rows).indexOf(row);
+    tableSourceState.baseLine = line;
+    tableSourceState.lastValidLine = line;
+    tableSourceState.rowHtml = row.innerHTML;
+    tableSourceState.dirty = false;
+    tableSourceInput.value = line;
+    tableSourceEditor.removeAttribute("data-invalid");
+    tableSourceEditor.style.display = "flex";
+    table.setAttribute("data-mw-source", line);
+    positionTableSourceEditor();
+  }
+
+  function setTableSourceInvalid(invalid, message) {
+    if (!tableSourceEditor) return;
+    if (invalid) {
+      tableSourceEditor.setAttribute("data-invalid", "1");
+      tableSourceEditor.title = message || "";
+    } else {
+      tableSourceEditor.removeAttribute("data-invalid");
+      tableSourceEditor.title = "";
+    }
+  }
+
+  function applyTableSourceLine(table, row, line) {
+    const values = parseTableSourceLine(line);
+    if (values.length !== row.children.length) {
+      setTableSourceInvalid(true,
+        "源码 " + values.length + " 列，表格 " + row.children.length + " 列；列数必须一致");
+      return false;
+    }
+
+    const cells = Array.from(row.children);
+    const current = cells.map(tableCellText);
+    const changedCells = [];
+    applyingTableSource = true;
+    try {
+      for (let i = 0; i < cells.length; i++) {
+        if (values[i] !== current[i]) {
+          cells[i].textContent = values[i];
+          changedCells.push(cells[i]);
+        }
+      }
+    } finally {
+      applyingTableSource = false;
+    }
+    // 交给 Vditor 的 input 处理链把 **粗体**、`代码` 等行内 Markdown
+    // 重新解析成 IR 节点；否则源码行里写了 ** 也只会在网格里显示星号。
+    changedCells.forEach(function (cell) {
+      if (cell.isConnected) {
+        cell.dispatchEvent(new InputEvent("input", {
+          bubbles: true,
+          inputType: "insertText"
+        }));
+      }
+    });
+    setTableSourceInvalid(false, "");
+    return changedCells.length > 0;
+  }
+
+  function finishTableSourceEdit(cancel) {
+    const state = tableSourceState;
+    if (!state.table || !state.row) return;
+    const row = resolveSourceRow();
+    if (!row) {
+      state.dirty = false;
+      hideTableSourceEditor(true);
+      return;
+    }
+    const values = parseTableSourceLine(tableSourceInput.value);
+    if (cancel) {
+      if (state.rowHtml && row && row.isConnected)
+        row.innerHTML = state.rowHtml;
+      tableSourceInput.value = state.baseLine;
+      if (bridge) bridge.onInput(getMarkdown());
+    } else if (values.length !== row.children.length) {
+      // 列数不合法：保留最近一次合法的网格内容，输入框收起，
+      // 不把整段填好的行回滚掉。
+      tableSourceInput.value = state.lastValidLine;
+    }
+    state.dirty = false;
+    hideTableSourceEditor(true);
+  }
+
+  function handleTableSourceInput() {
+    const state = tableSourceState;
+    if (!state.table || !state.row) return;
+    const row = resolveSourceRow();
+    if (!row) return;
+    state.dirty = true;
+    const changed = applyTableSourceLine(state.table, row, tableSourceInput.value);
+    if (!tableSourceEditor.dataset.invalid) {
+      state.lastValidLine = tableSourceInput.value;
+    }
+    if (changed && bridge) bridge.onInput(getMarkdown());
+  }
+
+  function handleTableSourceKeyDown(event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finishTableSourceEdit(false);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      finishTableSourceEdit(true);
+    }
+  }
+
+  function handleTableSourceBlur() {
+    finishTableSourceEdit(false);
+  }
+
+  function clearTableSource(keep) {
+    document.querySelectorAll("table[data-type='table'][data-mw-source]").forEach(function (table) {
+      if (table !== keep) table.removeAttribute("data-mw-source");
+    });
+    if (!keep && !isTableSourceActive()) hideTableSourceEditor(false);
+  }
+
+  function updateTableSource() {
+    if (pendingReadOnly) {
+      hideTableSourceEditor(true);
+      return;
+    }
+    const selection = window.getSelection();
+    if (!selection || !selection.anchorNode) {
+      clearTableSource(null);
+      return;
+    }
+    let node = selection.anchorNode;
+    if (node.nodeType === 3) node = node.parentElement;
+    if (!node || !node.closest) {
+      clearTableSource(null);
+      return;
+    }
+    const cell = node.closest("td,th");
+    const table = cell ? cell.closest("table[data-type='table']") : null;
+    if (!table) {
+      clearTableSource(null);
+      return;
+    }
+    showTableSource(table, cell.parentElement);
+  }
+
+  function expandCodeBlockAt(selection) {
+    if (!selection || !selection.anchorNode) return;
+    let node = selection.anchorNode;
+    if (node.nodeType === 3) node = node.parentElement;
+    if (!node || !node.closest) return;
+    const codeNode = node.closest(".vditor-ir__node[data-type='code-block']");
+    if (codeNode) codeNode.classList.add("vditor-ir__node--expand");
+  }
+
+  function enterCodeBlock(node) {
+    if (pendingReadOnly || !node) return false;
+    const root = document.querySelector(".vditor-ir > .vditor-reset");
+    const code = node.querySelector("pre.vditor-ir__marker--pre code");
+    if (!root || !code) return false;
+    root.focus();
+    node.classList.add("vditor-ir__node--expand");
+    const placeCaret = function () {
+      if (!node.classList.contains("vditor-ir__node--expand") || !code.isConnected)
+        return;
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      range.collapse(false);
+      const selection = window.getSelection();
+      if (!selection) return;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+    placeCaret();
+    window.setTimeout(function () {
+      placeCaret();
+      scheduleCursorReport();
+    }, 0);
+    return true;
+  }
+
+  function clearCodeLanguageEditing() {
+    document.body.removeAttribute("data-mw-lang-editing");
+  }
+
+  /* 点击语言标签时把光标放进 code-block-info 标记里。Vditor 会基于
+     这个位置处理语言输入；同时在 body 上打标记，把标签展开成输入框。 */
+  function focusCodeLanguage(node) {
+    if (pendingReadOnly || !node) return false;
+    const root = document.querySelector(".vditor-ir > .vditor-reset");
+    const info = node.querySelector(".vditor-ir__marker--info");
+    const text = info && info.firstChild;
+    if (!root || !info || !text) return false;
+    clearCodeLanguageEditing();
+    root.focus();
+    node.classList.add("vditor-ir__node--expand");
+    document.body.setAttribute("data-mw-lang-editing", "1");
+    const placeCaret = function () {
+      if (!info.isConnected) return;
+      const value = text.textContent || "";
+      const range = document.createRange();
+      range.setStart(text, value.length);
+      range.collapse(true);
+      const selection = window.getSelection();
+      if (!selection) return;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+    placeCaret();
+    window.setTimeout(placeCaret, 0);
+    return true;
+  }
+
+  function updateSourcePreview() {
+    if (pendingReadOnly) {
+      clearTableSource(null);
+      return;
+    }
+    updateTableSource();
+    expandCodeBlockAt(window.getSelection());
+  }
+
+  // 暴露给 C++ 诊断/自动化；正常写作不依赖这些函数。
+  window.mwFocusFirstTable = function () {
+    const table = document.querySelector("table[data-type='table']");
+    const cell = table && table.querySelector("td,th");
+    if (!cell) return false;
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    updateTableSource();
+    return true;
+  };
+
+  window.mwFocusFirstCode = function () {
+    const node = document.querySelector(".vditor-ir__node[data-type='code-block']");
+    return enterCodeBlock(node);
+  };
+
+  window.mwSetTableSourceLine = function (line) {
+    if (!tableSourceState.table || !tableSourceState.row) return false;
+    if (!tableSourceInput) ensureTableSourceEditor();
+    tableSourceInput.value = String(line == null ? "" : line);
+    handleTableSourceInput();
+    return true;
+  };
+
+  function updateTableSourceAt(cell) {
+    const table = cell ? cell.closest("table[data-type='table']") : null;
+    if (!table) {
+      clearTableSource(null);
+      return;
+    }
+    const row = cell.parentElement;
+    if (!row) return;
+    if (isTableSourceActive()) return;
+    showTableSource(table, row);
+  }
+
+  // Vditor 的 IR 模式没有公开 Markdown 行列 API。状态栏的行列号
+  // 通过“顶层块顺序 + 实际 Markdown 的块起始行”映射得到：
+  // 块内再用当前 DOM 节点前的隐藏 marker 计算列号。
+  let sourceTokensCache = { markdown: "", tokens: [] };
+
+  function tokenizeSource(markdown) {
+    const lines = markdown.split("\n");
+    const tokens = [];
+    let i = 0;
+    while (i < lines.length) {
+      if (!lines[i].trim()) {
+        i++;
+        continue;
+      }
+      const start = i;
+      if (/^\s*```/.test(lines[i])) {
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) i++;
+        if (i < lines.length) i++;
+        tokens.push({ start: start + 1, type: "code" });
+        continue;
+      }
+      while (i < lines.length && lines[i].trim() !== "") i++;
+      const first = lines[start].trim();
+      let type = "paragraph";
+      if (/^#{1,6}\s+/.test(first)) type = "heading";
+      else if (/^(---|___|\*\*\*)$/.test(first)) type = "hr";
+      else if (/^>/.test(first)) type = "quote";
+      else if (/^\|/.test(first)) type = "table";
+      else if (/^<\S/.test(first)) type = "html";
+      else if (/^(\s*)([-+*]|\d+\.)\s+/.test(lines[start])) type = "list";
+      tokens.push({ start: start + 1, type: type });
+    }
+    return tokens;
+  }
+
+  function sourceTokens() {
+    if (!vditor) return [];
+    const markdown = sourceMarkdown || vditor.getValue();
+    if (sourceTokensCache.markdown === markdown)
+      return sourceTokensCache.tokens;
+    sourceTokensCache.markdown = markdown;
+    sourceTokensCache.tokens = tokenizeSource(markdown);
+    return sourceTokensCache.tokens;
+  }
+
+  function domBlockType(node) {
+    if (!node) return "";
+    if (/^H[1-6]$/.test(node.tagName)) return "heading";
+    if (node.tagName === "HR") return "hr";
+    if (node.tagName === "OL" || node.tagName === "UL") return "list";
+    if (node.tagName === "BLOCKQUOTE") return "quote";
+    if (node.tagName === "TABLE") return "table";
+    if (node.dataset && node.dataset.type === "code-block") return "code";
+    if (node.dataset && node.dataset.type === "html-block") return "html";
+    return "paragraph";
+  }
+
+  function firstTextNode(node) {
+    if (!node) return null;
+    if (node.nodeType === 3) return node;
+    for (let i = 0; i < node.childNodes.length; i++) {
+      const found = firstTextNode(node.childNodes[i]);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function lastTextNode(node) {
+    if (!node) return null;
+    if (node.nodeType === 3) return node;
+    for (let i = node.childNodes.length - 1; i >= 0; i--) {
+      const found = lastTextNode(node.childNodes[i]);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function sourceCaret(selection) {
+    if (!selection || !selection.anchorNode) return null;
+    let node = selection.anchorNode;
+    let offset = selection.anchorOffset;
+    if (node.nodeType === 3)
+      return { node: node, offset: Math.min(offset, node.data.length) };
+    if (node.nodeType !== 1) return null;
+
+    const next = node.childNodes[Math.min(offset, node.childNodes.length - 1)];
+    const first = firstTextNode(next);
+    if (first && node.childNodes[offset])
+      return { node: first, offset: 0 };
+
+    for (let i = Math.min(offset - 1, node.childNodes.length - 1); i >= 0; i--) {
+      const last = lastTextNode(node.childNodes[i]);
+      if (last) return { node: last, offset: last.data.length };
+    }
+    return null;
+  }
+
+  function sourcePrefix(node, caretNode, caretOffset) {
+    let output = "";
+    let done = false;
+    function walk(current) {
+      if (done) return;
+      if (current.nodeType === 3) {
+        if (current === caretNode) {
+          output += current.data.slice(0, caretOffset);
+          done = true;
+        } else {
+          output += current.data;
+        }
+        return;
+      }
+      if (current.nodeType !== 1) return;
+      if (current.classList
+          && (current.classList.contains("vditor-ir__preview")
+              || current.classList.contains("mw-table-source-editor")))
+        return;
+      if (current.tagName === "BR") {
+        output += "\n";
+        return;
+      }
+      for (let i = 0; i < current.childNodes.length; i++)
+        walk(current.childNodes[i]);
+    }
+    walk(node);
+    return output;
+  }
+
+  function countNewlines(text) {
+    return (text.match(/\n/g) || []).length;
+  }
+
+  function lastLineLength(text) {
+    return text.slice(text.lastIndexOf("\n") + 1).length;
+  }
+
+  function sourceCaretPosition() {
+    if (pendingReadOnly || !vditor) return null;
+    const root = document.querySelector(".vditor-ir > .vditor-reset");
+    const caret = sourceCaret(window.getSelection());
+    if (!root || !caret || !root.contains(caret.node)) return null;
+
+    let block = caret.node.parentElement;
+    while (block && block.parentElement !== root) block = block.parentElement;
+    if (!block || block.parentElement !== root) return null;
+
+    const blocks = Array.from(root.children);
+    const index = blocks.indexOf(block);
+    const type = domBlockType(block);
+    const tokens = sourceTokens();
+    let token = tokens[Math.min(index, tokens.length - 1)];
+    if (!token || token.type !== type) {
+      let nearest = null;
+      for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i].type !== type) continue;
+        const distance = Math.abs(i - index);
+        if (!nearest || distance < nearest.distance)
+          nearest = { token: tokens[i], distance: distance };
+      }
+      if (nearest) token = nearest.token;
+    }
+
+    const start = token ? token.start : 1;
+    let line = start;
+    let column = 1;
+
+    if (type === "code") {
+      const code = block.querySelector(".vditor-ir__marker--pre code");
+      if (code && code.contains(caret.node)) {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        range.setEnd(caret.node, caret.offset);
+        const text = range.toString();
+        line = start + 1 + countNewlines(text);
+        column = lastLineLength(text) + 1;
+      }
+    } else if (type === "list") {
+      const item = caret.node.parentElement
+        ? caret.node.parentElement.closest("li")
+        : null;
+      if (item) {
+        const items = Array.from(block.children).filter(function (node) {
+          return node.tagName === "LI";
+        });
+        const itemIndex = Math.max(0, items.indexOf(item));
+        const prefix = sourcePrefix(item, caret.node, caret.offset);
+        line = start + itemIndex + countNewlines(prefix);
+        const marker = (item.dataset && item.dataset.marker) || "";
+        column = marker.length + 1 + lastLineLength(prefix) + 1;
+      }
+    } else if (type === "quote") {
+      const prefix = sourcePrefix(block, caret.node, caret.offset);
+      const quoted = prefix.split("\n").map(function (part) {
+        return "> " + part;
+      }).join("\n");
+      line = start + countNewlines(quoted);
+      column = lastLineLength(quoted) + 1;
+    } else if (type === "table") {
+      const cell = caret.node.parentElement
+        ? caret.node.parentElement.closest("td,th")
+        : null;
+      const row = cell ? cell.parentElement : null;
+      const rows = Array.from(block.querySelectorAll("thead tr,tbody tr"));
+      const rowIndex = Math.max(0, rows.indexOf(row));
+      line = start + (rowIndex <= 0 ? 0 : rowIndex + 1);
+      if (row && cell) {
+        const cells = Array.from(row.children);
+        const cellIndex = Math.max(0, cells.indexOf(cell));
+        let before = 2;
+        for (let i = 0; i < cellIndex; i++)
+          before += cells[i].textContent.length + 3;
+        const prefix = sourcePrefix(cell, caret.node, caret.offset);
+        column = before + lastLineLength(prefix) + 1;
+      }
+    } else {
+      const prefix = sourcePrefix(block, caret.node, caret.offset);
+      line = start + countNewlines(prefix);
+      column = lastLineLength(prefix) + 1;
+    }
+
+    return { line: Math.max(1, line), column: Math.max(1, column) };
+  }
+
+  // —— 模式切换：源码行列 -> Vditor IR 光标恢复 ——
+  // 与 sourceCaretPosition() 互逆：先按顶层块起始行定位块，再把块内
+  // Markdown 行列换算成 DOM 文本偏移。找不到精确位置时退回块内末尾，
+  // 至少保证不会跳回文档开头。
+  var mwCaretRestoreSeq = 0;
+
+  function mwOffsetForLineCol(text, lineOffset, column) {
+    text = String(text == null ? "" : text);
+    var idx = 0;
+    for (var i = 0; i < lineOffset; i++) {
+      var nl = text.indexOf("\n", idx);
+      if (nl < 0) return text.length;
+      idx = nl + 1;
+    }
+    var end = text.indexOf("\n", idx);
+    var len = (end < 0 ? text.length : end) - idx;
+    return idx + Math.max(0, Math.min(len, (column || 1) - 1));
+  }
+
+  function mwFindSourcePoint(container, offset) {
+    var items = [];
+    (function collect(node) {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        items.push({ kind: "text", node: node, len: (node.nodeValue || "").length });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.classList &&
+          (node.classList.contains("vditor-ir__preview") ||
+           node.classList.contains("mw-table-source-editor"))) return;
+      if (node.tagName === "BR") {
+        items.push({ kind: "br", node: node });
+        return;
+      }
+      for (var i = 0; i < node.childNodes.length; i++) collect(node.childNodes[i]);
+    })(container);
+    var want = Math.max(0, offset || 0);
+    var pos = 0;
+    var lastText = null;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.kind === "text") {
+        if (want <= pos + it.len)
+          return { node: it.node, offset: Math.max(0, want - pos) };
+        pos += it.len;
+        lastText = it.node;
+      } else {
+        if (want < pos + 1) {
+          if (lastText)
+            return { node: lastText, offset: (lastText.nodeValue || "").length };
+          for (var j = i + 1; j < items.length; j++) {
+            if (items[j].kind === "text")
+              return { node: items[j].node, offset: 0 };
+          }
+          return { node: it.node, offset: 0 };
+        }
+        pos += 1;
+      }
+    }
+    if (lastText)
+      return { node: lastText, offset: (lastText.nodeValue || "").length };
+    return { node: container, offset: 0 };
+  }
+
+  function mwFindBlockForToken(blocks, tokenIndex, type) {
+    var idx = Math.min(Math.max(0, tokenIndex), blocks.length - 1);
+    if (blocks[idx] && domBlockType(blocks[idx]) === type) return blocks[idx];
+    var best = null;
+    var bestDist = 1e9;
+    for (var i = 0; i < blocks.length; i++) {
+      if (domBlockType(blocks[i]) !== type) continue;
+      var dist = Math.abs(i - tokenIndex);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = blocks[i];
+      }
+    }
+    return best || blocks[idx] || null;
+  }
+
+  function mwScrollRangeIntoView(range, point) {
+    var rect = null;
+    try { rect = range.getBoundingClientRect(); } catch (e) { rect = null; }
+    var el = point && point.node
+      ? (point.node.nodeType === 3 ? point.node.parentElement : point.node)
+      : null;
+    if ((!rect || (!rect.height && !rect.width && !rect.top)) && el && el.getBoundingClientRect) {
+      try { rect = el.getBoundingClientRect(); } catch (e2) { rect = null; }
+    }
+    var scroller = el;
+    while (scroller && scroller !== document.body && scroller !== document.documentElement) {
+      if (scroller.scrollHeight > scroller.clientHeight + 2) {
+        var cs = window.getComputedStyle(scroller);
+        if (/(auto|scroll)/.test(cs.overflowY || "")) break;
+      }
+      scroller = scroller.parentElement;
+    }
+    if (!scroller || scroller === document.body || scroller === document.documentElement)
+      scroller = document.querySelector(".vditor-content");
+    if (rect && scroller && scroller !== document.body && scroller !== document.documentElement) {
+      var srect = scroller.getBoundingClientRect();
+      if (srect.height > 0) {
+        // 切换模式后直接把光标行（而不是仅保证可见）滚到视口垂直中央。
+        var caretMiddle = rect.top + rect.height / 2;
+        var targetTop = scroller.scrollTop + (caretMiddle - srect.top) - (srect.height / 2);
+        var maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        scroller.scrollTop = Math.min(maxTop, Math.max(0, targetTop));
+      }
+      return;
+    }
+    if (el && el.scrollIntoView) {
+      try { el.scrollIntoView({ block: "center", inline: "nearest" }); }
+      catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+    }
+  }
+
+  function mwApplySourcePoint(root, point, scroll) {
+    if (!point || !point.node) return false;
+    var makeRange = function () {
+      var range = document.createRange();
+      var node = point.node;
+      try {
+        if (node.nodeType === 3) {
+          range.setStart(node, Math.min(Math.max(0, point.offset), (node.nodeValue || "").length));
+        } else {
+          range.setStart(node, Math.min(Math.max(0, point.offset),
+            node.childNodes ? node.childNodes.length : 0));
+        }
+        range.collapse(true);
+      } catch (e) {
+        return null;
+      }
+      return range;
+    };
+    var range = makeRange();
+    if (!range) return false;
+    try { root.focus({ preventScroll: true }); } catch (e) { try { root.focus(); } catch (e2) {} }
+    var sel = window.getSelection();
+    if (!sel) return false;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (sel.rangeCount === 0 || sel.anchorNode !== point.node) {
+      var range2 = makeRange();
+      if (range2) {
+        sel.removeAllRanges();
+        sel.addRange(range2);
+        range = range2;
+      }
+    }
+    if (scroll) mwScrollRangeIntoView(range, point);
+    return true;
+  }
+
+  function mwRestoreSourceCaret(line, column) {
+    if (!vditor || pendingReadOnly) return false;
+    var root = document.querySelector(".vditor-ir > .vditor-reset");
+    if (!root) return false;
+    line = Math.max(1, parseInt(line, 10) || 1);
+    column = Math.max(1, parseInt(column, 10) || 1);
+    var tokens = sourceTokens();
+    if (!tokens.length) return false;
+    var targetIdx = 0;
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].start <= line) targetIdx = i;
+      else break;
+    }
+    var token = tokens[targetIdx];
+    var blocks = Array.from(root.children);
+    if (!blocks.length) return false;
+    var block = mwFindBlockForToken(blocks, targetIdx, token.type);
+    if (!block) return false;
+    var targetLine = Math.max(0, line - token.start);
+    var point = null;
+    var type = token.type;
+
+    if (type === "code") {
+      var code = block.querySelector(".vditor-ir__marker--pre code");
+      if (code) {
+        block.classList.add("vditor-ir__node--expand");
+        var codeText = sourcePrefix(code, null, 0);
+        // 源行号从 ``` 围栏开始：内容第一行是 token.start + 1。
+        var codeLine = Math.max(0, line - (token.start + 1));
+        var codeOff = mwOffsetForLineCol(codeText, codeLine, column);
+        point = mwFindSourcePoint(code, codeOff);
+      }
+    } else if (type === "list") {
+      var items = Array.from(block.children).filter(function (node) {
+        return node.tagName === "LI";
+      });
+      if (items.length) {
+        var itemStart = 0;
+        var chosen = items[items.length - 1];
+        var chosenLine = 0;
+        for (var li = 0; li < items.length; li++) {
+          var itemText = sourcePrefix(items[li], null, 0);
+          var lineCount = 1 + countNewlines(itemText);
+          if (targetLine < itemStart + lineCount || li === items.length - 1) {
+            chosen = items[li];
+            chosenLine = Math.max(0, targetLine - itemStart);
+            break;
+          }
+          itemStart += lineCount;
+        }
+        var marker = (chosen.dataset && chosen.dataset.marker) || "";
+        var itemFull = sourcePrefix(chosen, null, 0);
+        var itemOff = mwOffsetForLineCol(itemFull, chosenLine,
+          Math.max(1, column - marker.length - 1));
+        point = mwFindSourcePoint(chosen, itemOff);
+      }
+    } else if (type === "quote") {
+      var quoteFull = sourcePrefix(block, null, 0);
+      var quoteOff = mwOffsetForLineCol(quoteFull, targetLine, Math.max(1, column - 2));
+      point = mwFindSourcePoint(block, quoteOff);
+    } else if (type === "table") {
+      var rows = Array.from(block.querySelectorAll("thead tr,tbody tr"));
+      if (rows.length) {
+        var rowIndex = targetLine <= 0 ? 0 : (targetLine === 1 ? 0 : targetLine - 1);
+        rowIndex = Math.min(Math.max(0, rowIndex), rows.length - 1);
+        var row = rows[rowIndex];
+        var cells = Array.from(row.children);
+        if (cells.length) {
+          var before = 2;
+          var chosenCell = cells[cells.length - 1];
+          var prefixLen = 0;
+          for (var ci = 0; ci < cells.length; ci++) {
+            var cellLen = (cells[ci].textContent || "").length;
+            if (column <= before + cellLen + 1 || ci === cells.length - 1) {
+              chosenCell = cells[ci];
+              prefixLen = Math.max(0, Math.min(cellLen, column - (before + 1)));
+              break;
+            }
+            before += cellLen + 3;
+          }
+          point = mwFindSourcePoint(chosenCell, prefixLen);
+        }
+      }
+    } else if (type === "hr") {
+      point = mwFindSourcePoint(block, 0);
+    } else {
+      var full = sourcePrefix(block, null, 0);
+      var off = mwOffsetForLineCol(full, targetLine, column);
+      point = mwFindSourcePoint(block, off);
+    }
+    if (!point) return false;
+
+    var seq = ++mwCaretRestoreSeq;
+    var apply = function (scroll) {
+      if (seq !== mwCaretRestoreSeq) return;
+      mwApplySourcePoint(root, point, scroll);
+    };
+    apply(true);
+    window.setTimeout(function () {
+      apply(true);
+      scheduleCursorReport();
+    }, 0);
+    return true;
+  }
+
+  document.addEventListener("keydown", function () {
+    mwCaretRestoreSeq++;
+  }, true);
+  document.addEventListener("mousedown", function () {
+    mwCaretRestoreSeq++;
+  }, true);
+
+  let cursorReportTimer = 0;
+  function scheduleCursorReport() {
+    if (!bridge || !bridge.onCursorPosition) return;
+    if (cursorReportTimer) window.clearTimeout(cursorReportTimer);
+    cursorReportTimer = window.setTimeout(function () {
+      cursorReportTimer = 0;
+      const position = sourceCaretPosition();
+      if (position) bridge.onCursorPosition(position.line, position.column);
+    }, 30);
+  }
+
+  document.addEventListener("selectionchange", function () {
+    window.setTimeout(updateSourcePreview, 0);
+    scheduleCursorReport();
+    window.setTimeout(mwUpdateHtmlChrome, 0);
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (!document.body.hasAttribute("data-mw-lang-editing")) return;
+    if (event.key === "Enter" || event.key === "Escape" || event.key === "Tab") {
+      window.setTimeout(clearCodeLanguageEditing, 0);
+    }
+  }, true);
+
+  /* 窗口失焦时也收起蓝色编辑边框，和 Typora 的 span blur 行为一致。 */
+  window.addEventListener("blur", clearCodeLanguageEditing);
+
+  document.addEventListener("input", function (event) {
+    if (isTableSourceActive()) return;
+    const target = event.target;
+    const cell = target && target.closest ? target.closest("td,th") : null;
+    if (!cell) return;
+    updateTableSourceAt(cell);
+  }, true);
+
+  document.addEventListener("mousedown", function (event) {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    if (target.closest(".vditor-ir__marker--info")) {
+      // 点击语言标签本身交给下面的分支处理，不要提前收起输入框样式。
+    } else {
+      clearCodeLanguageEditing();
+    }
+    const info = target.closest(".vditor-ir__node[data-type='code-block'] > .vditor-ir__marker--info");
+    if (info) {
+      const node = info.closest(".vditor-ir__node[data-type='code-block']");
+      if (node) {
+        event.preventDefault();
+        event.stopPropagation();
+        focusCodeLanguage(node);
+        return;
+      }
+    }
+    const preview = target.closest(".vditor-ir__node[data-type='code-block'] > .vditor-ir__preview");
+    if (!preview) return;
+    const node = preview.closest(".vditor-ir__node[data-type='code-block']");
+    if (!node || node.classList.contains("vditor-ir__node--expand")) return;
+    if (target.closest("code") || target.closest(".vditor-copy")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    enterCodeBlock(node);
+  }, true);
+
+  document.addEventListener("mouseup", function (event) {
+    const target = event.target;
+    if (tableSourceEditor && target && tableSourceEditor.contains(target)) {
+      return;
+    }
+    const cell = target && target.closest ? target.closest("td,th") : null;
+    if (cell) {
+      window.setTimeout(function () { updateTableSourceAt(cell); }, 0);
+    } else {
+      window.setTimeout(updateSourcePreview, 0);
+    }
+  });
+
+  document.addEventListener("keyup", function () {
+    window.setTimeout(updateSourcePreview, 0);
+  });
+
+  document.addEventListener("scroll", function () {
+    scheduleTableSourcePosition();
+  }, true);
+
+  window.addEventListener("resize", function () {
+    scheduleTableSourcePosition();
+  });
+
+  document.addEventListener("click", function () {
+    window.setTimeout(updateSourcePreview, 0);
+  });
+
+  // Ctrl+滚轮/快捷键不再交给 Vditor 或 Chromium 做页面缩放。
+  // Qt 侧还有 VditorWebView::wheelEvent 与全局 eventFilter 双保险。
+  document.addEventListener("wheel", function (event) {
+    if (event.ctrlKey) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, { passive: false, capture: true });
+
+  document.addEventListener("keydown", function (event) {
+    if (!event.ctrlKey) return;
+    if (event.key === "+" || event.key === "-" || event.key === "=" || event.key === "0") {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  function scrollToTop() {
+    const content = document.querySelector(".vditor-content");
+    if (content) content.scrollTop = 0;
+  }
+
+  // Vditor 给 mermaid 的默认 fontFamily 是 sans-serif。Windows 上
+  // Arial 不包含 CJK 字形，mermaid 按 Arial 度量算出的节点宽度会
+  // 小于真实中文宽度，导致“Markdown 源文件”这类标签被挤在一起。
+  // 在 mermaid.initialize 外面套一层，把字体和字号换成系统中文字体。
+  function patchMermaid() {
+    if (!window.mermaid || window.mermaid.__mwPatched) return;
+    const originalInitialize = window.mermaid.initialize.bind(window.mermaid);
+    window.mermaid.initialize = function (config) {
+      config = config || {};
+      const cjkFont = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+      config.fontFamily = cjkFont;
+      config.altFontFamily = cjkFont;
+      config.themeVariables = Object.assign({}, config.themeVariables, {
+        fontFamily: cjkFont,
+        fontSize: "14px"
+      });
+      return originalInitialize(config);
+    };
+    window.mermaid.__mwPatched = true;
+  }
+
+  function initVditor() {
+    vditor = new Vditor("editor", {
+      mode: "ir",
+      cdn: "qrc:/vditor",
+      value: "",
+      height: "100%",
+      minHeight: 400,
+      lang: "zh_CN",
+      theme: "classic",
+      icon: "ant",
+      placeholder: "开始写作…",
+      cache: { enable: false },
+      toolbarConfig: { hide: true },
+      outline: { enable: false },
+      counter: { enable: false },
+      typewriterMode: false,
+      link: { isOpen: false },
+      preview: {
+        delay: 120,
+        math: {
+          engine: "MathJax",
+          inlineDigit: true
+        },
+        hljs: {
+          enable: true,
+          lineNumber: false,
+          style: "github"
+        },
+        markdown: {
+          sanitize: true,
+          mark: true,
+          sup: true,
+          sub: true,
+          footnotes: true,
+          toc: true,
+          codeBlockPreview: true,
+          mathBlockPreview: true,
+          autoSpace: true
+        }
+      },
+      input: function (value) {
+        if (window.mwHeadingLock) return;
+        sourceMarkdown = value;
+        if (bridge) bridge.onInput(value);
+      },
+      focus: function () {
+        if (bridge) bridge.onFocus();
+        scheduleCursorReport();
+      },
+      blur: function () {
+        if (bridge) bridge.onBlur();
+      },
+      after: function () {
+        // Vditor 的 preview 渲染也会回调 after；这里只认第一次（编辑器初始化完成），
+        // 否则每次预览渲染都会触发 bridge.onReady，把旧内容重新 setValue 覆盖回来。
+        if (window.__mwAfterDone) return;
+        window.__mwAfterDone = true;
+        if (pendingTheme) applyTheme(pendingTheme);
+        setReadOnly(pendingReadOnly);
+        if (bridge) {
+          bridge.onReady();
+        }
+        if (pendingMarkdown) {
+          vditor.setValue(pendingMarkdown, true);
+        }
+        window.setTimeout(renderDirectives, 0);
+      }
+    });
+
+  }
+
+  setInterval(patchMermaid, 250);
+  setInterval(renderInlineHtmlImages, 250);
+  setInterval(renderDirectives, 250);
+
+  // Vditor 默认把粘贴的图片转成 data:image/png;base64 直接写进正文，
+  // Typora 不会把图片二进制塞进 Markdown。这里在捕获阶段拦下图片粘贴，
+  // 交回 Qt：配置了图床就上传，否则落盘，再把 Markdown 链接插进来。
+  document.addEventListener("paste", function (event) {
+    var data = event.clipboardData;
+    if (!data || !data.items) return;
+    var imageItem = null;
+    for (var i = 0; i < data.items.length; i++) {
+      var item = data.items[i];
+      if (item.kind === "file" && item.type && item.type.indexOf("image/") === 0) {
+        imageItem = item;
+        break;
+      }
+    }
+    if (!imageItem) return;
+    // 同时带文字的剪贴板（例如从 Word 复制图文）按普通粘贴处理，
+    // 只有纯图片（截图、复制图片）才走上传流程。
+    var plainText = "";
+    try {
+      plainText = data.getData("text/plain") || "";
+    } catch (e) {
+      plainText = "";
+    }
+    if (plainText.trim().length > 0) return;
+    if (!bridge || !bridge.onImagePasted) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+
+    var file = imageItem.getAsFile();
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var result = String(reader.result || "");
+      var comma = result.indexOf(",");
+      bridge.onImagePasted(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  }, true);
+
+  // ---- 专注模式 / 打字机模式 -------------------------------------------
+  // Typora 语义：专注模式只保留光标所在段落，其余淡出；打字机模式让光标行
+  // 始终停在视口 42% 高度。Vditor 每次输入会重绘当前块，所以用 DOM 内联
+  // opacity + selectionchange 重新计算，避免 CSS 类被重绘冲掉。
+  var mwFocusMode = false;
+  var mwTypewriterMode = false;
+  var mwReflowTimer = null;
+
+
+  function mwEditorRoot() {
+    return document.querySelector(".vditor-ir .vditor-reset")
+      || document.querySelector(".vditor-reset");
+  }
+
+  function mwClearFocusDim() {
+    var root = mwEditorRoot();
+    if (!root) return;
+    for (var i = 0; i < root.children.length; i++) root.children[i].style.opacity = "";
+  }
+
+  function mwApplyFocusDim() {
+    mwClearFocusDim();
+    if (!mwFocusMode) return;
+    var root = mwEditorRoot();
+    var sel = window.getSelection();
+    if (!root || !sel || !sel.rangeCount) return;
+    var node = sel.anchorNode;
+    if (!node || !root.contains(node)) return;
+    var el = node.nodeType === 3 ? node.parentElement : node;
+    while (el && el.parentElement !== root) el = el.parentElement;
+    if (!el) return;
+    for (var i = 0; i < root.children.length; i++) {
+      if (root.children[i] !== el) root.children[i].style.opacity = "0.25";
+    }
+  }
+
+  function mwScroller() {
+    var el = mwEditorRoot();
+    while (el && el !== document.body) {
+      var style = window.getComputedStyle(el);
+      if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 4) return el;
+      el = el.parentElement;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function mwKeepCaretRow() {
+    if (!mwTypewriterMode) return;
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect || (!rect.height && !rect.top)) return;
+    var delta = rect.top - window.innerHeight * 0.42;
+    if (Math.abs(delta) < 6) return;
+    var scroller = mwScroller();
+    if (!scroller) return;
+    if (scroller === document.scrollingElement || scroller === document.documentElement) {
+      window.scrollBy(0, delta);
+    } else {
+      scroller.scrollTop += delta;
+    }
+  }
+
+  function mwScheduleReflow() {
+    if (!mwFocusMode && !mwTypewriterMode) return;
+    clearTimeout(mwReflowTimer);
+    mwReflowTimer = setTimeout(function () {
+      mwApplyFocusDim();
+      mwKeepCaretRow();
+    }, 30);
+  }
+
+  window.mwSetFocusMode = function (on) {
+    mwFocusMode = !!on;
+    mwApplyFocusDim();
+  };
+  window.mwSetTypewriterMode = function (on) {
+    mwTypewriterMode = !!on;
+    if (mwTypewriterMode) mwKeepCaretRow();
+  };
+
+  document.addEventListener("selectionchange", mwScheduleReflow);
+  document.addEventListener("input", mwScheduleReflow, true);
+  document.addEventListener("keyup", mwScheduleReflow, true);
+  window.addEventListener("resize", mwScheduleReflow);
+
+  // 行内格式化快捷键（Ctrl+B/I/U、Ctrl+`、Ctrl+Shift+H…）：在 LiveMode
+  // 直接包裹选中文本，不切换源码模式。再次触发同样的包裹会取消。
+  window.mwWrapSelection = function (left, right) {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    // HTML 块、代码块、公式、表格等 IR 特殊节点里不能塞 Markdown 标记，
+    // 否则会把源码结构改坏，直接放弃这次快捷键。
+    var anchor = sel.anchorNode;
+    var anchorEl = anchor && (anchor.nodeType === 3 ? anchor.parentElement : anchor);
+    if (anchorEl && anchorEl.closest
+        && anchorEl.closest('[data-type="html-block"], [data-type="code-block"], '
+                            + '[data-type="math-block"], [data-type="table"], '
+                            + '[data-type="mermaid"], [data-type="yaml-front-matter"], '
+                            + '[data-type="link-ref-defs-block"]')) {
+      return;
+    }
+    var range = sel.getRangeAt(0);
+    var text = range.toString();
+    var out;
+    if (text.length >= left.length + right.length
+        && text.slice(0, left.length) === left
+        && text.slice(text.length - right.length) === right) {
+      out = text.slice(left.length, text.length - right.length);
+    } else {
+      out = left + text + right;
+    }
+    range.deleteContents();
+    var ok = false;
+    try {
+      ok = document.execCommand("insertText", false, out);
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      var node = document.createTextNode(out);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (node.parentNode) {
+        node.parentNode.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } else if (text.length === 0) {
+      for (var i = 0; i < right.length; i++) {
+        sel.modify("move", "backward", "character");
+      }
+    }
+    mwScheduleReflow();
+  };
+
+  // HTML 块编辑态：按 Typora 在源码行右上角浮出 “HTML ✓ / Finish Editing”。
+  // 浮层挂在 body 上，避免参与 contenteditable 的 Markdown 序列化。
+  var mwHtmlChromeEl = null;
+
+  function mwEnsureHtmlChrome() {
+    if (mwHtmlChromeEl) return mwHtmlChromeEl;
+    mwHtmlChromeEl = document.createElement("div");
+    mwHtmlChromeEl.id = "mwHtmlChrome";
+    mwHtmlChromeEl.setAttribute("contenteditable", "false");
+    var tag = document.createElement("span");
+    tag.className = "mw-html-tag";
+    tag.appendChild(document.createTextNode("HTML"));
+    var check = document.createElement("span");
+    check.className = "mw-html-check";
+    check.textContent = "✓";
+    tag.appendChild(check);
+    var finish = document.createElement("button");
+    finish.type = "button";
+    finish.className = "mw-html-finish";
+    finish.textContent = "Finish Editing";
+    finish.addEventListener("mousedown", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      mwFinishHtmlEditing();
+    });
+    finish.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      mwFinishHtmlEditing();
+    });
+    mwHtmlChromeEl.appendChild(tag);
+    mwHtmlChromeEl.appendChild(finish);
+    document.body.appendChild(mwHtmlChromeEl);
+    return mwHtmlChromeEl;
+  }
+
+  function mwActiveHtmlBlock() {
+    var root = document.querySelector(".vditor-ir .vditor-reset");
+    if (!root) return null;
+    var node = root.querySelector('.vditor-ir__node--expand[data-type="html-block"]');
+    return node;
+  }
+
+  function mwUpdateHtmlChrome() {
+    var el = mwEnsureHtmlChrome();
+    var node = mwActiveHtmlBlock();
+    if (!node || !node.isConnected) {
+      el.style.display = "none";
+      return;
+    }
+    var bar = node.querySelector(":scope > .vditor-ir__marker--pre") || node;
+    var rect = bar.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2
+        || rect.bottom < 24 || rect.top > window.innerHeight - 24) {
+      // 块被滚出视口时不能把浮层钉在窗口顶上。
+      el.style.display = "none";
+      return;
+    }
+    el.style.display = "flex";
+    el.style.top = Math.max(4, rect.top - 12) + "px";
+    el.style.right = Math.max(12, window.innerWidth - rect.right + 12) + "px";
+    el.style.left = "auto";
+  }
+
+  function mwFinishHtmlEditing() {
+    var node = mwActiveHtmlBlock();
+    var root = document.querySelector(".vditor-ir .vditor-reset");
+    if (!node || !root) return;
+    var sel = window.getSelection();
+    var target = node.nextElementSibling;
+    if (!target) {
+      // 末尾的 HTML 块没有下一块：补一个与 Vditor 同构的空段落，
+      // 否则 focus() 会把光标退回文档开头（表现为跳到第一行）。
+      target = document.createElement("p");
+      target.setAttribute("data-block", "0");
+      target.innerHTML = "<wbr>";
+      node.parentNode.insertBefore(target, node.nextSibling);
+    }
+    // 先把光标挪出这个块，再摘掉展开类；否则 Vditor 会认为光标仍在
+    // HTML 源码里，下一次 selectionchange 又把块重新展开。
+    var range = document.createRange();
+    range.setStart(target, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    try {
+      root.focus();
+    } catch (e) { /* ignore */ }
+    node.classList.remove("vditor-ir__node--expand");
+    if (mwHtmlChromeEl) mwHtmlChromeEl.style.display = "none";
+    window.setTimeout(mwUpdateHtmlChrome, 0);
+  }
+
+  document.addEventListener("input", mwUpdateHtmlChrome, true);
+  document.addEventListener("scroll", mwUpdateHtmlChrome, true);
+  document.addEventListener("mouseup", function () { window.setTimeout(mwUpdateHtmlChrome, 30); }, true);
+  document.addEventListener("focusout", function () { window.setTimeout(mwUpdateHtmlChrome, 60); }, true);
+  // Esc 结束 HTML 块的编辑（与 Typora 一致）。
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && mwActiveHtmlBlock()) {
+      event.preventDefault();
+      event.stopPropagation();
+      mwFinishHtmlEditing();
+    }
+  }, true);
+  window.addEventListener("resize", mwUpdateHtmlChrome);
+  window.setTimeout(mwUpdateHtmlChrome, 300);
+  // 兜底轮询：Vditor 在点击空白处时会自行折叠 HTML 块，不一定触发
+  // selectionchange，浮层必须跟着收起，不能留在页面上。
+  window.setInterval(mwUpdateHtmlChrome, 250);
+
+  // 读取光标所在顶层段落/标题的级别与纯文本，返回 "level|text"。
+  // 真正改 Markdown 由 Qt 侧完成（改完走 setMarkdown 整篇重渲染），
+  // 避免直接操作 Vditor 内部 DOM 被它自己的渲染流程覆盖。
+  window.mwHeadingInfo = function () {
+    try {
+      var inst = (vditor && vditor.vditor) ? vditor.vditor : vditor;
+      if (!inst || !inst.ir || !inst.ir.element) return "";
+      var editor = inst.ir.element;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return "";
+      var anchor = sel.anchorNode;
+      var anchorEl = anchor && (anchor.nodeType === 3 ? anchor.parentElement : anchor);
+      if (!anchorEl || !editor.contains(anchorEl)) return "";
+      if (anchorEl.closest && anchorEl.closest('[data-type="code-block"], [data-type="table"], '
+                                              + '[data-type="math-block"], [data-type="html-block"], '
+                                              + '[data-type="mermaid"], [data-type="yaml-front-matter"]')) {
+        return "";
+      }
+      var block = anchorEl.closest ? anchorEl.closest("p, h1, h2, h3, h4, h5, h6") : null;
+      if (!block || block.parentElement !== editor) return "";
+      var tag = block.tagName.toLowerCase();
+      var level = /^h[1-6]$/.test(tag) ? parseInt(tag.charAt(1), 10) : 0;
+      var plainText = block.textContent.replace(/^#{1,6}\s+/, "").trim();
+      if (!plainText) return "";
+      return level + "|" + plainText;
+    } catch (e) {
+      return "";
+    }
+  };
+
+  // 整篇重渲染后把光标放回原来那个块末尾。
+  function mwRestoreCaret() {
+    var want = window.__mwCaretText;
+    window.__mwCaretText = "";
+    if (!want) return;
+    try {
+      var inst = (vditor && vditor.vditor) ? vditor.vditor : vditor;
+      var editor = inst && inst.ir && inst.ir.element;
+      if (!editor) return;
+      var blocks = editor.querySelectorAll("p, h1, h2, h3, h4, h5, h6");
+      for (var i = 0; i < blocks.length; i++) {
+        if (blocks[i].parentElement !== editor) continue;
+        var t = blocks[i].textContent.replace(/^#{1,6}\s+/, "").trim();
+        if (t === want) {
+          var range = document.createRange();
+          range.selectNodeContents(blocks[i]);
+          range.collapse(false);
+          var sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          if (editor.focus) editor.focus();
+          return;
+        }
+      }
+    } catch (e) {
+      // 忽略光标恢复失败。
+    }
+  }
+  // ---- 拼写检查：typo.js + Hunspell en_US 词典，红波浪线画在 CSS Highlight 上 ----
+  // 和 Typora 一样用 Hunspell 词表检查，但完全不改 Vditor 的 DOM，避免序列化被污染。
+  var mwSpellEnabled = true;
+  var mwSpellDict = null;
+  var mwSpellTimer = 0;
+  var mwSpellObserver = null;
+
+  function mwSpellDictionary() {
+    if (mwSpellDict || typeof Typo === "undefined") return mwSpellDict;
+    if (!window.MW_EN_US_AFF || !window.MW_EN_US_DIC) return null;
+    try {
+      mwSpellDict = new Typo("en_US", window.MW_EN_US_AFF, window.MW_EN_US_DIC);
+    } catch (e) {
+      mwSpellDict = null;
+    }
+    return mwSpellDict;
+  }
+
+  function mwSpellSkipElement(el) {
+    if (!el || !el.closest) return false;
+    return !!el.closest('code, script, style, .vditor-ir__marker, pre.vditor-ir__marker--pre, '
+      + '[data-type="code"], [data-type="code-block"], '
+      + '[data-type="math-block"], [data-type="mermaid"], [data-type="img"], '
+      + '[data-type="yaml-front-matter"], [data-type="link-ref-defs-block"]');
+  }
+
+  function mwSpellWordOK(word) {
+    var dict = mwSpellDictionary();
+    if (!dict) return true;
+    if (word.length < 2) return true;
+    if (dict.check(word)) return true;
+    // 连字符词按分词检查，避免把 well-known 这类合法组合判成错误。
+    if (word.indexOf("-") >= 0) {
+      var parts = word.split("-");
+      var checked = 0;
+      var allOK = true;
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i]) continue;
+        checked++;
+        if (!dict.check(parts[i])) { allOK = false; break; }
+      }
+      if (checked && allOK) return true;
+    }
+    // 所有格 doesn't / MarkWrite's。
+    if (/['’]s$/i.test(word) && dict.check(word.slice(0, -2))) return true;
+    return false;
+  }
+
+  function mwSpellClear() {
+    if (typeof CSS !== "undefined" && CSS.highlights) CSS.highlights.delete("mw-spell");
+  }
+
+  function mwSpellRefresh() {
+    if (!mwSpellEnabled || typeof CSS === "undefined" || !CSS.highlights
+        || typeof Highlight === "undefined") return;
+    var dict = mwSpellDictionary();
+    if (!dict) return;
+    var root = document.querySelector(".vditor-ir .vditor-reset");
+    if (!root || root.offsetParent === null) { mwSpellClear(); return; }
+    var ranges = [];
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var node = walker.nextNode();
+    while (node) {
+      var text = node.nodeValue || "";
+      if (/[A-Za-z]/.test(text) && !mwSpellSkipElement(node.parentElement)) {
+        var re = /[A-Za-z][A-Za-z'’\-]*/g;
+        var match = re.exec(text);
+        while (match) {
+          if (!mwSpellWordOK(match[0])) {
+            var range = document.createRange();
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + match[0].length);
+            ranges.push(range);
+            if (ranges.length >= 1000) break;
+          }
+          match = re.exec(text);
+        }
+      }
+      if (ranges.length >= 1000) break;
+      node = walker.nextNode();
+    }
+    if (!ranges.length) { mwSpellClear(); return; }
+    var highlight = new Highlight();
+    for (var i = 0; i < ranges.length; i++) highlight.add(ranges[i]);
+    CSS.highlights.set("mw-spell", highlight);
+  }
+
+  function mwSpellSchedule(delay) {
+    window.clearTimeout(mwSpellTimer);
+    mwSpellTimer = window.setTimeout(function () {
+      if (mwSpellEnabled) mwSpellRefresh(); else mwSpellClear();
+    }, delay || 180);
+  }
+
+  // 由 Qt 侧的状态栏 A✓ 开关调用。
+  window.mwSetSpellCheck = function (enabled) {
+    mwSpellEnabled = !!enabled;
+    if (!mwSpellEnabled) { mwSpellClear(); return; }
+    mwSpellSchedule(60);
+  };
+
+  function mwSpellBindObserver() {
+    if (mwSpellObserver) return;
+    var root = document.querySelector(".vditor-ir .vditor-reset");
+    if (!root) return;
+    mwSpellObserver = new MutationObserver(function () { mwSpellSchedule(220); });
+    mwSpellObserver.observe(root, { subtree: true, childList: true, characterData: true });
+    mwSpellSchedule(120);
+  }
+
+  document.addEventListener("input", function () { mwSpellSchedule(140); }, true);
+  window.setTimeout(mwSpellBindObserver, 400);
+  window.setTimeout(mwSpellBindObserver, 1500);
+
+  new QWebChannel(qt.webChannelTransport, function (channel) {
+    bridge = channel.objects.bridge;
+    bridge.markdownSet.connect(function (markdown) {
+      setMarkdown(markdown);
+    });
+    bridge.markdownSetAt.connect(function (markdown, line, column) {
+      setMarkdown(markdown, line, column);
+    });
+    bridge.cursorPositionRequested.connect(function (line, column) {
+      restoreCursorPosition(line, column);
+    });
+    bridge.themeChanged.connect(function (themeJson) {
+      try {
+        pendingTheme = JSON.parse(themeJson);
+        applyTheme(pendingTheme);
+      } catch (e) {
+        // 忽略非法主题数据。
+      }
+    });
+    bridge.readOnlyChanged.connect(function (readOnly) {
+      setReadOnly(readOnly);
+    });
+    bridge.focusRequested.connect(function () {
+      focusEditor();
+    });
+    bridge.insertRequested.connect(function (text) {
+      insertMarkdown(text);
+    });
+    bridge.baseDirectoryChanged.connect(function (directory) {
+      setBaseDirectory(directory);
+    });
+    initVditor();
+  });
+</script>
+</body>
+</html>

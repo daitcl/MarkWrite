@@ -1,0 +1,276 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.10.1'
+  APP_NAME: MarkWrite
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-2022
+            platform: windows
+            qt_arch: win64_msvc2022_64
+          - name: Linux x86_64
+            os: ubuntu-22.04
+            platform: linux
+            qt_arch: linux_gcc_64
+          - name: macOS Universal
+            os: macos-14
+            platform: macos
+            qt_arch: clang_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          CMAKE_VERSION="$(sed -n 's/^project(MarkWrite .* VERSION \([0-9][0-9.]*\)).*/\1/p' CMakeLists.txt | head -n1)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$VERSION" != "$CMAKE_VERSION" ]]; then
+              echo "Tag version $VERSION does not match CMake project version $CMAKE_VERSION" >&2
+              exit 1
+            fi
+          else
+            VERSION="$CMAKE_VERSION"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $VERSION"
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: ${{ matrix.qt_arch }}
+          modules: 'qtwebengine qtwebchannel qtpositioning'
+          cache: true
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build patchelf \
+            libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libx11-xcb-dev libxrender-dev libxi-dev libfontconfig1-dev libfreetype6-dev \
+            libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1 \
+            libxcb-xinerama0 libnss3 libnspr4 libasound2 libgbm1 libxss1 libxtst6 \
+            libegl1 libopengl0 libxdamage1 libxrandr2 libxcomposite1 libxfixes3 \
+            libxext6 libxshmfence1 libdrm2 libcups2
+
+      - name: Install macOS build tool
+        if: matrix.platform == 'macos'
+        run: brew install ninja
+
+      - name: Setup MSVC
+        if: matrix.platform == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.platform }}" == "macos" ]]; then
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+              -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+          else
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          fi
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --parallel
+
+      - name: Run core tests (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          MARKWRITE_NO_SESSION: '1'
+        run: |
+          $exe = (Resolve-Path 'build\MarkWrite.exe').Path
+          foreach ($flag in @('--selftest', '--feature-test', '--history-test', '--publish-test')) {
+            Write-Host "Running $flag"
+            $p = Start-Process -FilePath $exe -ArgumentList $flag -PassThru -Wait
+            if ($p.ExitCode -ne 0) { throw "$flag exited with code $($p.ExitCode)" }
+          }
+
+      - name: Run core tests (Unix)
+        if: matrix.platform != 'windows'
+        shell: bash
+        env:
+          MARKWRITE_NO_SESSION: '1'
+          QTWEBENGINE_DISABLE_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.platform }}" == "macos" ]]; then
+            EXE="build/MarkWrite.app/Contents/MacOS/MarkWrite"
+          else
+            EXE="build/MarkWrite"
+            export QT_QPA_PLATFORM=offscreen
+          fi
+          for flag in --selftest --feature-test --history-test --publish-test; do
+            echo "Running $flag"
+            "$EXE" "$flag"
+          done
+
+      - name: Package Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $bundle = "dist\MarkWrite-$version-webengine-win64"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          Copy-Item build\MarkWrite.exe "$bundle\MarkWrite.exe"
+          $windeployqt = Join-Path $env:QT_ROOT_DIR 'bin\windeployqt.exe'
+          if (-not (Test-Path $windeployqt)) { throw "windeployqt not found: $windeployqt" }
+          & $windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$bundle\MarkWrite.exe"
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with code $LASTEXITCODE" }
+          if (-not (Test-Path "$bundle\QtWebEngineProcess.exe")) { throw 'QtWebEngineProcess.exe was not deployed' }
+          if (-not (Test-Path "$bundle\resources\qtwebengine_resources.pak")) { throw 'Qt WebEngine resources were not deployed' }
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md -Destination $bundle -Force
+          Copy-Item licenses -Destination "$bundle\licenses" -Recurse -Force
+          $zip = "dist\MarkWrite-$version-webengine-win64.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $bundle).Path, (Join-Path (Get-Location) $zip), [IO.Compression.CompressionLevel]::Optimal, $false)
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @(
+              'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+              'C:\Program Files\Inno Setup 6\ISCC.exe'
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          & $iscc "/DMyAppVersion=$version" installer\MarkWrite.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
+          $setup = "dist\MarkWrite-Setup-$version-win64.exe"
+          if (-not (Test-Path $setup)) { throw "Installer was not produced: $setup" }
+          Get-ChildItem dist | Select-Object Name, Length
+        env:
+          MARKWRITE_NO_SESSION: '1'
+
+      - name: Smoke test packaged Windows bundle
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          MARKWRITE_NO_SESSION: '1'
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $exe = (Resolve-Path "dist\MarkWrite-$version-webengine-win64\MarkWrite.exe").Path
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Packaged --selftest exited with code $($p.ExitCode)" }
+
+      - name: Package Linux
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          MARKWRITE_NO_SESSION: '1'
+          QTWEBENGINE_DISABLE_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          bash scripts/package-linux.sh "$VERSION"
+          TARBALL="dist/MarkWrite-${VERSION}-linux-x86_64.tar.gz"
+          test -f "$TARBALL"
+          rm -rf /tmp/mw-linux-smoke
+          mkdir -p /tmp/mw-linux-smoke
+          tar -xzf "$TARBALL" -C /tmp/mw-linux-smoke
+          BUNDLE="/tmp/mw-linux-smoke/MarkWrite-${VERSION}-linux-x86_64"
+          test -f "$BUNDLE/libexec/QtWebEngineProcess"
+          test -f "$BUNDLE/resources/icudtl.dat"
+          QT_QPA_PLATFORM=offscreen "$BUNDLE/MarkWrite" --selftest
+          ls -lh dist/MarkWrite-*
+
+      - name: Package macOS
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          MARKWRITE_NO_SESSION: '1'
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          APP="build/MarkWrite.app"
+          test -d "$APP"
+          mkdir -p "$APP/Contents/Resources/licenses"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+          cp -R licenses/. "$APP/Contents/Resources/licenses/"
+          MACDEPLOYQT="$QT_ROOT_DIR/bin/macdeployqt"
+          test -x "$MACDEPLOYQT"
+          "$MACDEPLOYQT" "$APP" -always-overwrite
+          "$APP/Contents/MacOS/MarkWrite" --selftest
+          "$MACDEPLOYQT" "$APP" -always-overwrite -dmg -volname "MarkWrite $VERSION"
+          DMG="$(find build -maxdepth 1 -name '*.dmg' | head -n1)"
+          if [[ -z "$DMG" ]]; then echo 'No DMG produced' >&2; exit 1; fi
+          mkdir -p dist
+          mv "$DMG" "dist/MarkWrite-${VERSION}-macos-universal.dmg"
+          lipo -info "$APP/Contents/MacOS/MarkWrite" || true
+          ls -lh dist/MarkWrite-*
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarkWrite-${{ matrix.platform }}-${{ steps.version.outputs.version }}
+          path: dist/MarkWrite-*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MarkWrite ${{ github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*

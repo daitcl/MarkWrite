@@ -1,0 +1,42 @@
+# Build outputs and generated packages
+/build/
+/build-*/
+/cmake-build-*/
+/dist/
+/installer/Output/
+*.obj
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.lib
+*.exe
+*.dll
+
+# Packaged artifacts / local reference binaries
+/typora/
+*.zip
+*.7z
+
+# Internal notes, design documents and agent workspace files
+/CLAUDE.md
+/docs/
+/.claude/
+/.cursor/
+/.codex/
+/.windsurf/
+/.pytest_cache/
+**/__pycache__/
+
+# IDE and OS files
+/.qtcreator/
+/.idea/
+/.vscode/
+*.user
+*.user.*
+*.autosave
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
