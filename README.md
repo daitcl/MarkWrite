@@ -10,7 +10,7 @@
 
 MarkWrite 是一款使用 **C++17、Qt 6 Widgets 和 Qt WebEngine** 开发的桌面 Markdown 编辑器，提供接近 Typora 的单栏即时写作体验，并内置离线公式与图表渲染、图片管理、版本历史、公众号排版和多平台发布能力。
 
-项目依据 Typora 的公开界面与交互习惯独立实现，不包含 Typora 的源码、`app.asar`、密钥、主题资源或任何规避许可校验的代码。源码以 [MIT License](LICENSE) 开源。
+MarkWrite 采用独立重写方式：只参考 Typora 的公开界面和交互习惯，不包含 Typora 的源码、`app.asar`、密钥、主题资源或任何绕过许可证校验的代码。源码基于 [MIT 许可证](LICENSE) 开源。
 
 ![MarkWrite 实时渲染界面](shots/webengine-live8.png)
 
@@ -30,8 +30,8 @@ MarkWrite 是一款使用 **C++17、Qt 6 Widgets 和 Qt WebEngine** 开发的桌
 
 | 平台 | 发布文件 | 使用方式 |
 |---|---|---|
-| Windows x64 | 安装程序、便携压缩包 | 运行安装向导，或解压便携包后打开 `MarkWrite.exe` |
-| Linux x86_64 | `tar.gz` 便携包 | 解压后运行目录内的 `./MarkWrite` |
+| Windows x64 | 安装程序、免安装压缩包 | 运行安装向导，或解压免安装包后打开 `MarkWrite.exe` |
+| Linux x86_64 | `tar.gz` 免安装包 | 解压后运行目录内的 `./MarkWrite` |
 | macOS Universal | `.dmg` 磁盘映像 | 打开后将 `MarkWrite.app` 拖入“应用程序” |
 
 每个版本同时提供 `SHA256SUMS.txt` 校验文件。Linux 和 macOS 的平台差异见 [开发与发布指南](docs/开发与发布指南.md#平台支持说明)。
@@ -46,7 +46,7 @@ MarkWrite 是一款使用 **C++17、Qt 6 Widgets 和 Qt WebEngine** 开发的桌
 - [开发与发布指南](docs/开发与发布指南.md)：各平台构建、打包、GitHub Actions 发布流程、测试命令和项目结构。
 - [第三方资源与许可](THIRD_PARTY_NOTICES.md)
 
-## 已知边界
+## 已知限制
 
 1. 分栏预览使用 `MarkdownRenderer + QTextBrowser`，公式和 Mermaid 的完整效果以实时渲染 / 阅读模式为准。
 2. 部分格式化菜单在实时渲染 / 阅读模式下会先切到源码模式；常用格式快捷键由 Vditor 原生处理。
@@ -70,6 +70,6 @@ MarkWrite 是一款使用 **C++17、Qt 6 Widgets 和 Qt WebEngine** 开发的桌
 
 ## 第三方资源与许可
 
-MarkWrite 源码以 MIT License 发布。安装包和便携包中包含 Qt、Vditor、MathJax、mermaid.js、highlight.js、WaveDrom、Hunspell 词典等第三方组件，许可证和说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 以及 `licenses/` 目录。
+MarkWrite 源码基于 MIT 许可证发布。安装包和免安装包中附带 Qt、Vditor、MathJax、mermaid.js、highlight.js、WaveDrom、Hunspell 词典等第三方组件，许可证和说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 以及 `licenses/` 目录。
 
-MarkWrite 采用独立重写方式：仅依据 Typora 的公开界面、公开文档和可观察行为实现功能与交互，未使用 Typora 的源码、`app.asar`、密钥、主题文件或任何绕过许可校验的代码。Typora 是 Abner Lee 的商标与商业产品，本项目与 Typora 官方无关。
+MarkWrite 采用独立重写方式：只根据 Typora 公开的界面、文档和实际表现，独立实现相关功能与交互，未使用 Typora 的源码、`app.asar`、密钥、主题文件或任何绕过许可证校验的代码。Typora 是 Abner Lee 的注册商标和商业软件，本项目与 Typora 官方没有任何关联。
