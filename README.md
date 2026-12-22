@@ -1,4 +1,12 @@
-# MarkWrite
+<h2 align="center">📝 MarkWrite</h2>
+
+<div align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-yellow?style=flat-square" alt="MIT 许可证"></a>
+  <a href="https://github.com/daitcl/MarkWrite/releases"><img src="https://img.shields.io/badge/发布-Releases-blue?style=flat-square" alt="发布页"></a>
+  <a href="docs/功能说明.md"><img src="https://img.shields.io/badge/文档-功能说明-green?style=flat-square" alt="功能说明"></a>
+  <a href="https://www.daitcc.top"><img src="https://img.shields.io/badge/个人主页-daitcc.top-blue?style=flat-square" alt="个人主页"></a>
+  <a href="https://ifdian.net/a/daitcc"><img src="https://img.shields.io/badge/爱发电-赞助-946ce6?logo=afdian" alt="爱发电"></a>
+</div>
 
 MarkWrite 是一款使用 **C++17、Qt 6 Widgets 和 Qt WebEngine** 开发的桌面 Markdown 编辑器，提供接近 Typora 的单栏即时写作体验，并内置离线公式与图表渲染、图片管理、版本历史、公众号排版和多平台发布能力。
 
