@@ -20,7 +20,9 @@
 
 # Internal notes, design documents and agent workspace files
 /CLAUDE.md
-/docs/
+/docs/*
+!/docs/功能说明.md
+!/docs/开发与发布指南.md
 /.claude/
 /.cursor/
 /.codex/
