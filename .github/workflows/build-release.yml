@@ -243,7 +243,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MarkWrite-${{ matrix.platform }}-${{ steps.version.outputs.version }}
-          path: dist/MarkWrite-*
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.dmg
+            dist/*.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -265,7 +269,13 @@ jobs:
         run: |
           set -euo pipefail
           cd artifacts
-          sha256sum * > SHA256SUMS.txt
+          shopt -s nullglob
+          files=( *.zip *.tar.gz *.dmg *.exe )
+          if (( ${#files[@]} == 0 )); then
+            echo "No release files downloaded" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
