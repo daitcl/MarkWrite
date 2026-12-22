@@ -23,6 +23,6 @@ MarkWrite 自身的源码以 [MIT License](LICENSE) 发布。安装包和便携�
 
 `resources/vditor/dict/` 中的 en_US 词表来自 SCOWL / Hunspell 项目，其版权和许可说明完整记录在 `resources/vditor/dict/DICTIONARY-README.md` 中。
 
-## 洁净室声明
+## 独立重写声明
 
-MarkWrite 是行为级兼容的独立实现：只参考 Typora 的公开界面行为、公开文档和可观察交互，不包含 Typora 的源码、`app.asar`、密钥、主题文件或任何许可规避代码。Typora 是 Abner Lee 的商标与商业产品，本项目与 Typora 官方无关联。
+MarkWrite 采用独立重写方式：仅参考 Typora 的公开界面行为、公开文档和可观察交互实现功能与交互，不包含 Typora 的源码、`app.asar`、密钥、主题文件或任何绕过许可校验的代码。Typora 是 Abner Lee 的商标与商业产品，本项目与 Typora 官方无关联。

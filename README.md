@@ -72,4 +72,4 @@ MarkWrite 是一款使用 **C++17、Qt 6 Widgets 和 Qt WebEngine** 开发的桌
 
 MarkWrite 源码以 MIT License 发布。安装包和便携包中包含 Qt、Vditor、MathJax、mermaid.js、highlight.js、WaveDrom、Hunspell 词典等第三方组件，许可证和说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 以及 `licenses/` 目录。
 
-MarkWrite 是洁净室实现：仅依据 Typora 的公开界面、公开文档和可观察行为实现功能与交互，没有使用 Typora 的源码、`app.asar`、密钥、主题文件或任何规避许可校验的代码。Typora 是 Abner Lee 的商标与商业产品，本项目与 Typora 官方无关。
+MarkWrite 采用独立重写方式：仅依据 Typora 的公开界面、公开文档和可观察行为实现功能与交互，未使用 Typora 的源码、`app.asar`、密钥、主题文件或任何绕过许可校验的代码。Typora 是 Abner Lee 的商标与商业产品，本项目与 Typora 官方无关。
