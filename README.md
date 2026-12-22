@@ -288,6 +288,21 @@ MainWindow（QMainWindow，多标签 / 文件树 / 大纲 / 主题 / 历史 / �
 4. 图片上传一次粘贴只处理第一张图片；上传失败会回退到文档旁 `assets` 本地保存。
 5. Linux / macOS 构建的核心功能与 Windows 一致，但系统集成存在差异（见“平台支持说明”）；如遇具体平台问题欢迎提交 Issue。
 
+## ☕ 支持与赞赏
+
+如果 MarkWrite 对你有所帮助，或者单纯想请我喝杯咖啡，可以通过下方的 **爱发电** 或 **支付宝 / 微信赞赏码** 支持我继续维护和更新。每一份鼓励都是我持续创作的动力。
+
+- **爱发电**：[赞助作者](https://ifdian.net/a/daitcc) — 点击链接即可支持  
+  <img src="https://raw.gitcode.com/daitcl/picgo/raw/main/ifdian.png" alt="爱发电" width="150" />
+
+- **支付宝赞赏**：扫一扫下方二维码  
+  <img src="https://raw.gitcode.com/daitcl/picgo/raw/main/alipay.png" alt="支付宝收款码" width="150" />
+
+- **微信赞赏**：扫一扫下方二维码  
+  <img src="https://raw.gitcode.com/daitcl/picgo/raw/main/wechatpay.png" alt="微信赞赏码" width="150" />
+
+> “独行快，众行远。” 感谢你的每一次阅读、点赞和分享。期待在技术道路上，与你并肩前行。
+
 ## 第三方资源与许可
 
 MarkWrite 源码以 MIT License 发布；安装包/便携包内包含 Qt、Vditor、MathJax、mermaid.js、highlight.js、WaveDrom、Hunspell 词典等第三方组件，各自的许可证与说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/` 目录。
