@@ -21,7 +21,6 @@ QString plainTextFromHtml(const QString &html)
     return document.toPlainText();
 }
 
-#ifdef Q_OS_WIN
 QString paddedOffset(qint64 value)
 {
     return QString::number(value).rightJustified(10, QLatin1Char('0'));
@@ -38,6 +37,7 @@ QString htmlHeader(qint64 startHtml, qint64 endHtml, qint64 startFragment, qint6
              paddedOffset(startFragment), paddedOffset(endFragment));
 }
 
+#ifdef Q_OS_WIN
 bool copyHtmlWin32(const QByteArray &cfHtml, const QString &plain)
 {
     const UINT htmlFormat = RegisterClipboardFormatW(L"HTML Format");
