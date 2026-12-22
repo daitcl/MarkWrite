@@ -231,7 +231,7 @@ jobs:
           test -x "$MACDEPLOYQT"
           "$MACDEPLOYQT" "$APP" -always-overwrite
           "$APP/Contents/MacOS/MarkWrite" --selftest
-          "$MACDEPLOYQT" "$APP" -always-overwrite -dmg -volname "MarkWrite $VERSION"
+          "$MACDEPLOYQT" "$APP" -always-overwrite -dmg
           DMG="$(find build -maxdepth 1 -name '*.dmg' | head -n1)"
           if [[ -z "$DMG" ]]; then echo 'No DMG produced' >&2; exit 1; fi
           mkdir -p dist

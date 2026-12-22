@@ -214,7 +214,7 @@ MARKWRITE_NO_SESSION=1 ./build/MarkWrite.app/Contents/MacOS/MarkWrite --selftest
 
 # 部署 Qt 框架并生成 DMG
 "$QT_ROOT/bin/macdeployqt" build/MarkWrite.app -always-overwrite
-"$QT_ROOT/bin/macdeployqt" build/MarkWrite.app -always-overwrite -dmg -volname "MarkWrite 0.3.0"
+"$QT_ROOT/bin/macdeployqt" build/MarkWrite.app -always-overwrite -dmg
 ```
 
 CMake 会自动生成带图标和版本信息的 `MarkWrite.app`（`MACOSX_BUNDLE`），`macdeployqt` 会把 Qt 框架、WebEngine 插件与资源打进应用包。GitHub Actions 的 macOS 任务会自动附加许可证文件并生成 Universal DMG。
