@@ -4,6 +4,8 @@
 #include "FileIndex.h"
 #include "HistoryDelta.h"
 #include "HistoryManager.h"
+#include "ImageReferences.h"
+#include "ImageUploader.h"
 #include "MarkdownRenderer.h"
 #include "MdniceFormatter.h"
 #include "PreferencesPage.h"
@@ -506,8 +508,102 @@ int runFeatureTests()
         {QStringLiteral("alpha.md"), QStringLiteral("beta.md")}, QStringLiteral("beta"));
     check(!filtered.isEmpty() && filtered.first().endsWith(QStringLiteral("beta.md")), "fuzzy filter");
 
+    // Image reference parsing / replacement used by "上传所有本地图片" and right-click upload.
+    {
+        const QString docPath = temp.filePath(QStringLiteral("doc.md"));
+        const QString assetA = QDir::cleanPath(temp.filePath(QStringLiteral("assets/a.png")));
+        const QString assetB = QDir::cleanPath(temp.filePath(QStringLiteral("assets/b c.png")));
+        const QString assetEncoded = QDir::cleanPath(temp.filePath(QStringLiteral("assets/a b.png")));
+        const QString imageMarkdown = QStringLiteral(
+            "![a](assets/a.png \"title\")\n"
+            "`![inline](assets/inline.png)`\n"
+            "```md\n"
+            "![fenced](assets/fenced.png)\n"
+            "```\n"
+            "![spaced](<assets/b c.png>)\n"
+            "<img src=\"./assets/a.png\" alt=\"html\">\n"
+            "![remote](https://example.com/x.png)\n"
+            "![encoded](assets/a%20b.png)\n");
+        const QVector<ImageReference> refs = findImageReferences(imageMarkdown, docPath);
+        check(refs.size() == 5, "image reference count");
+        if (refs.size() == 5) {
+            check(refs.at(0).isLocal && refs.at(0).localPath == assetA, "markdown image resolved");
+            check(refs.at(1).isLocal && refs.at(1).localPath == assetB && refs.at(1).angleWrapped,
+                  "angle-wrapped image resolved");
+            check(refs.at(2).isLocal && refs.at(2).localPath == assetA
+                      && refs.at(2).htmlAttribute,
+                  "html image resolved");
+            check(!refs.at(3).isLocal && refs.at(3).target.contains(QStringLiteral("https://")),
+                  "remote image detected");
+            check(refs.at(4).isLocal && refs.at(4).localPath == assetEncoded,
+                  "percent-encoded image resolved");
+        }
+        const QString updated = replaceLocalImagePath(
+            imageMarkdown, docPath, assetA, QStringLiteral("https://img.example.com/a.png"));
+        check(updated.contains(
+                  QStringLiteral("![a](https://img.example.com/a.png \"title\")")),
+              "replace markdown preserves title");
+        check(updated.contains(
+                  QStringLiteral("<img src=\"https://img.example.com/a.png\" alt=\"html\">")),
+              "replace html src");
+        check(updated.contains(QStringLiteral("`![inline](assets/inline.png)`")),
+              "replace skips inline code");
+        check(updated.contains(QStringLiteral("![fenced](assets/fenced.png)")),
+              "replace skips fenced code");
+        check(updated.contains(QStringLiteral("![remote](https://example.com/x.png)")),
+              "replace skips remote image");
+        check(updated.contains(QStringLiteral("![spaced](<assets/b c.png>)")),
+              "replace keeps other local image");
+        check(resolveLocalImagePath(QStringLiteral("assets/a.png"), docPath) == assetA,
+              "resolve local image path");
+        check(resolveLocalImagePath(QStringLiteral("https://example.com/a.png"), docPath).isEmpty(),
+              "remote target is not local");
+
+        // Strict cloud upload must not copy an existing image into a local assets folder.
+        QDir(temp.path()).mkpath(QStringLiteral("upload-src"));
+        const QString localImage = temp.filePath(QStringLiteral("upload-src/local.png"));
+        QFile localFile(localImage);
+        check(localFile.open(QIODevice::WriteOnly), "write local image");
+        localFile.write("89504e470d0a1a0a", 8);
+        localFile.close();
+        ImageUploader::Settings localSettings;
+        localSettings.mode = QStringLiteral("local");
+        ImageUploader uploader;
+        uploader.setSettings(localSettings);
+        check(!uploader.canUploadToCloud(), "local mode has no cloud uploader");
+        bool uploadFinished = false;
+        bool uploadOk = true;
+        QString uploadError;
+        uploader.uploadToCloud(localImage, temp.filePath(QStringLiteral("upload-src/doc.md")),
+                               [&](const ImageUploader::Result &result) {
+                                   uploadFinished = true;
+                                   uploadOk = result.ok;
+                                   uploadError = result.error;
+                               });
+        check(uploadFinished && !uploadOk && !uploadError.isEmpty(),
+              "strict cloud upload reports error without backend");
+        check(!QFileInfo::exists(temp.filePath(QStringLiteral("upload-src/assets/local.png"))),
+              "strict cloud upload does not copy to assets");
+    }
+    {
+        DocumentTab imageTab;
+        imageTab.setMarkdown(QStringLiteral("line one\nline two\nline three\n"));
+        imageTab.setMode(DocumentTab::SourceMode);
+        QTextBlock ib = imageTab.editor()->document()->findBlockByNumber(1);
+        QTextCursor ic = imageTab.editor()->textCursor();
+        ic.setPosition(ib.position() + 3);
+        imageTab.editor()->setTextCursor(ic);
+        imageTab.replaceMarkdown(QStringLiteral("line one\nline TWO\nline three\n"));
+        check(imageTab.markdown() == QStringLiteral("line one\nline TWO\nline three\n"),
+              "replace markdown updates text");
+        check(imageTab.isModified(), "replace markdown marks modified");
+        check(imageTab.editor()->textCursor().blockNumber() == 1
+                  && imageTab.editor()->textCursor().positionInBlock() == 3,
+              "replace markdown keeps caret");
+    }
+
     QTextStream out(stdout);
-    out << "FEATURE_TEST preferences=ok newline=ok indent=ok brackets=ok search=ok failures="
+    out << "FEATURE_TEST preferences=ok newline=ok indent=ok brackets=ok search=ok images=ok failures="
         << failures << Qt::endl;
     return failures == 0 ? 0 : 30 + qMin(failures, 9);
 }
@@ -1350,6 +1446,125 @@ int runModeSwitchTest(const QString &path)
     return ok ? 0 : 1;
 }
 
+int runImageUiTest()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir temp;
+    if (!temp.isValid())
+        return 10;
+    QDir(temp.path()).mkpath(QStringLiteral("assets"));
+    QImage img(16, 16, QImage::Format_ARGB32);
+    img.fill(QColor(QStringLiteral("#0f4c81")));
+    const QString imagePath = temp.filePath(QStringLiteral("assets/pic.png"));
+    if (!img.save(imagePath))
+        return 11;
+    const QString docPath = temp.filePath(QStringLiteral("images.md"));
+    QFile file(docPath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return 12;
+    file.write("# Images\n\n![local](assets/pic.png)\n");
+    file.close();
+
+    DocumentTab tab;
+    tab.resize(1000, 720);
+    tab.show();
+    QString loadError;
+    if (!tab.loadFile(docPath, &loadError))
+        return 13;
+    auto pump = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    for (int i = 0; i < 150 && !tab.vditor()->isReady(); ++i)
+        pump(100);
+    pump(900);
+
+    bool signalReceived = false;
+    QString signalSource;
+    QObject::connect(&tab, &DocumentTab::imageContextMenuRequested,
+                     [&](const QString &source) {
+                         signalReceived = true;
+                         signalSource = source;
+                     });
+
+    auto dispatchContextMenu = [&]() {
+        signalReceived = false;
+        signalSource.clear();
+        QString jsResult;
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var img=document.querySelector('.vditor-reset img');"
+                "if(!img)return 'noimg';"
+                "var ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window});"
+                "img.dispatchEvent(ev);"
+                "return (img.getAttribute('src')||'')+'|'+(ev.defaultPrevented?'blocked':'open');})()"),
+            [&](const QVariant &v) {
+                jsResult = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        pump(350);
+        return jsResult;
+    };
+
+    const QString liveJs = dispatchContextMenu();
+    const bool liveOk = liveJs.endsWith(QStringLiteral("|blocked")) && signalReceived
+        && signalSource.contains(QStringLiteral("assets/pic.png"));
+
+    // Simulate Vditor re-rendering the image node between right-button mousedown and
+    // contextmenu (the contextmenu target is no longer an <img>): the src recorded on
+    // mousedown must still open the upload menu.
+    auto dispatchMovedTarget = [&]() {
+        signalReceived = false;
+        signalSource.clear();
+        QString jsResult;
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var img=document.querySelector('.vditor-reset img');"
+                "if(!img)return 'noimg';"
+                "var down=new MouseEvent('mousedown',{bubbles:true,cancelable:true,"
+                "button:2,buttons:2,view:window});"
+                "img.dispatchEvent(down);"
+                "var ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,"
+                "button:2,view:window});"
+                "document.body.dispatchEvent(ev);"
+                "return (img.getAttribute('src')||'')+'|'+(ev.defaultPrevented?'blocked':'open');})()"),
+            [&](const QVariant &v) {
+                jsResult = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        pump(350);
+        return jsResult;
+    };
+    const QString movedJs = dispatchMovedTarget();
+    const bool movedOk = movedJs.endsWith(QStringLiteral("|blocked")) && signalReceived
+        && signalSource.contains(QStringLiteral("assets/pic.png"));
+
+    tab.setMode(DocumentTab::ReadMode);
+    pump(600);
+    const QString readJs = dispatchContextMenu();
+    const bool readOk = readJs.endsWith(QStringLiteral("|blocked")) && signalReceived
+        && signalSource.contains(QStringLiteral("assets/pic.png"));
+
+    const bool ok = liveOk && movedOk && readOk;
+    QTextStream out(stdout);
+    out << "IMAGE_UI_TEST live=" << (liveOk ? "ok" : "fail")
+        << " mousedownRecord=" << (movedOk ? "ok" : "fail")
+        << " read=" << (readOk ? "ok" : "fail")
+        << " liveJs=" << liveJs
+        << " movedJs=" << movedJs
+        << " readJs=" << readJs
+        << " source=" << signalSource
+        << " failures=" << (ok ? 0 : 1) << Qt::endl;
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char *argv[])
 {
     // Qt WebEngine 需要在 QApplication 构造前建立共享 OpenGL 上下文。
@@ -1370,6 +1585,9 @@ int main(int argc, char *argv[])
 
     if (args.contains(QStringLiteral("--feature-test")))
         return runFeatureTests();
+
+    if (args.contains(QStringLiteral("--image-ui-test")))
+        return runImageUiTest();
 
     if (args.contains(QStringLiteral("--external-sync-test")))
         return runExternalSyncTest();

@@ -185,6 +185,8 @@ DocumentTab::DocumentTab(QWidget *parent)
     connect(m_preview->verticalScrollBar(), &QScrollBar::valueChanged, this, &DocumentTab::syncFromPreview);
     connect(m_vditor, &VditorView::contentChanged, this, &DocumentTab::onVditorContentChanged);
     connect(m_vditor, &VditorView::readyChanged, this, &DocumentTab::onVditorReadyChanged);
+    connect(m_vditor, &VditorView::imageContextMenuRequested,
+            this, &DocumentTab::imageContextMenuRequested);
     connect(m_vditor, &VditorView::cursorPositionChanged, this, [this](int line, int column) {
         m_vditorCursorLine = qMax(1, line);
         m_vditorCursorColumn = qMax(1, column);
@@ -249,6 +251,69 @@ void DocumentTab::setMarkdown(const QString &text, const QString &path)
     setModified(false);
     renderPreview();
     emitDocumentMetrics();
+}
+
+void DocumentTab::replaceMarkdown(const QString &text)
+{
+    if (text == markdown())
+        return;
+
+    int line = 1;
+    int column = 1;
+    if (m_mode == LiveMode || m_mode == ReadMode) {
+        line = qMax(1, m_vditorCursorLine);
+        column = qMax(1, m_vditorCursorColumn);
+    } else {
+        const QTextCursor current = m_editor->textCursor();
+        line = current.blockNumber() + 1;
+        column = current.positionInBlock() + 1;
+    }
+
+    m_renderTimer->stop();
+    m_statsTimer->stop();
+    m_liveMarkdown = text;
+    m_syncing = true;
+    m_lastEditorText = text;
+    m_editor->setPlainText(text);
+    QTextDocument *doc = m_editor->document();
+    const int lineCount = qMax(1, doc->blockCount());
+    const int clampedLine = qBound(1, line, lineCount);
+    QTextBlock block = doc->findBlockByNumber(clampedLine - 1);
+    QTextCursor cursor = m_editor->textCursor();
+    if (block.isValid()) {
+        const int maxColumn = qMax(0, block.length() - 1);
+        cursor.setPosition(block.position() + qMin(qMax(0, column - 1), maxColumn));
+    } else {
+        cursor.movePosition(QTextCursor::End);
+    }
+    m_editor->setTextCursor(cursor);
+    m_syncing = false;
+    m_vditorCursorLine = clampedLine;
+    m_vditorCursorColumn = qMax(1, column);
+    m_highlighter->setActiveBlock(cursor.blockNumber());
+    if (m_mode == SourceMode || m_mode == SplitMode)
+        m_editor->ensureCursorVisible();
+
+    const QString baseDir = m_path.isEmpty() ? QDir::currentPath() : QFileInfo(m_path).absolutePath();
+    m_preview->setBaseDirectory(baseDir);
+    m_editor->setDocumentBaseDir(baseDir);
+    const QString url = QUrl::fromLocalFile(baseDir + QLatin1Char('/')).toString();
+    m_vditor->setBaseDirectory(url);
+    if (m_mode == LiveMode)
+        m_vditor->setMarkdownAt(text, m_vditorCursorLine, m_vditorCursorColumn);
+    else
+        m_vditor->setMarkdown(text);
+
+    setModified(true);
+    renderPreview();
+    emit outlineChanged();
+    emitDocumentMetrics();
+    if (m_mode == LiveMode || m_mode == ReadMode) {
+        emit cursorPositionChanged(m_vditorCursorLine, m_vditorCursorColumn);
+    } else {
+        const QTextCursor actual = m_editor->textCursor();
+        emit cursorPositionChanged(actual.blockNumber() + 1, actual.positionInBlock() + 1);
+    }
 }
 
 void DocumentTab::setModified(bool modified)

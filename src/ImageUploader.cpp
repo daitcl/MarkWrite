@@ -231,7 +231,7 @@ void ImageUploader::uploadImage(const QImage &image, const QString &documentPath
         return;
     }
 
-    processFile(tempPath, documentPath, true, preferredName, std::move(callback));
+    processFile(tempPath, documentPath, true, preferredName, false, std::move(callback));
 }
 
 void ImageUploader::uploadFile(const QString &filePath, const QString &documentPath,
@@ -246,25 +246,55 @@ void ImageUploader::uploadFile(const QString &filePath, const QString &documentP
         return;
     }
     processFile(info.absoluteFilePath(), documentPath, false, info.fileName(),
-                std::move(callback));
+                false, std::move(callback));
+}
+
+void ImageUploader::uploadToCloud(const QString &filePath, const QString &documentPath,
+                                  Callback callback)
+{
+    const QFileInfo info(filePath);
+    if (!info.exists() || !info.isFile()) {
+        Result result;
+        result.error = QStringLiteral("图片文件不存在：%1").arg(filePath);
+        if (callback)
+            callback(result);
+        return;
+    }
+    processFile(info.absoluteFilePath(), documentPath, false, info.fileName(),
+                true, std::move(callback));
+}
+
+bool ImageUploader::canUploadToCloud() const
+{
+    return resolveBackend() != Backend::Local;
 }
 
 void ImageUploader::processFile(const QString &filePath, const QString &documentPath,
                                 bool temporary, const QString &preferredName,
-                                Callback callback)
+                                bool requireRemote, Callback callback)
 {
     const Backend backend = resolveBackend();
     if (backend == Backend::PicGoCli) {
         uploadWithCli(filePath, documentPath, temporary, preferredName,
-                      std::move(callback));
+                      requireRemote, std::move(callback));
         return;
     }
     if (backend == Backend::PicGoApp) {
         uploadWithApp(filePath, documentPath, temporary, preferredName,
-                      std::move(callback));
+                      requireRemote, std::move(callback));
         return;
     }
-    saveLocal(filePath, documentPath, temporary, preferredName, QString(),
+    if (requireRemote) {
+        Result result;
+        result.error = QStringLiteral(
+            "尚未配置可用的图片上传服务，请先在“文件 → 偏好设置 → 图像”中配置 PicGo-Core 或 PicGo 应用。");
+        if (temporary)
+            QFile::remove(filePath);
+        if (callback)
+            callback(result);
+        return;
+    }
+    saveLocal(filePath, documentPath, temporary, preferredName, false, QString(),
               std::move(callback));
 }
 
@@ -372,9 +402,19 @@ QString ImageUploader::markdownTargetFor(const QString &absolutePath,
 
 void ImageUploader::saveLocal(const QString &filePath, const QString &documentPath,
                               bool temporary, const QString &preferredName,
-                              const QString &warning, Callback callback)
+                              bool requireRemote, const QString &warning, Callback callback)
 {
     Result result;
+    if (requireRemote) {
+        result.error = warning.trimmed().isEmpty()
+            ? QStringLiteral("图片上传失败，已保留原链接。")
+            : warning;
+        if (temporary)
+            QFile::remove(filePath);
+        if (callback)
+            callback(result);
+        return;
+    }
     const QString folder = localFolderFor(documentPath);
     if (!QDir(folder).exists()) {
         result.error = QStringLiteral("无法创建本地图片文件夹：%1").arg(folder);
@@ -410,11 +450,20 @@ void ImageUploader::saveLocal(const QString &filePath, const QString &documentPa
 
 void ImageUploader::uploadWithCli(const QString &filePath, const QString &documentPath,
                                   bool temporary, const QString &preferredName,
-                                  Callback callback)
+                                  bool requireRemote, Callback callback)
 {
     const QString exe = detectPicGoCli(m_settings.picgoCliPath);
     if (exe.isEmpty()) {
-        saveLocal(filePath, documentPath, temporary, preferredName,
+        if (requireRemote) {
+            Result result;
+            result.error = QStringLiteral("未找到 PicGo-Core（picgo-cli），请检查图像偏好设置中的路径。");
+            if (temporary)
+                QFile::remove(filePath);
+            if (callback)
+                callback(result);
+            return;
+        }
+        saveLocal(filePath, documentPath, temporary, preferredName, false,
                   QStringLiteral("未找到 PicGo-Core（picgo-cli），已保存到本地。"),
                   std::move(callback));
         return;
@@ -435,7 +484,7 @@ void ImageUploader::uploadWithCli(const QString &filePath, const QString &docume
 
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this, process, settled, filePath, documentPath, temporary,
-                   preferredName, callback](int exitCode, QProcess::ExitStatus) {
+                   preferredName, requireRemote, callback](int exitCode, QProcess::ExitStatus) {
         if (*settled)
             return;
         *settled = true;
@@ -460,19 +509,37 @@ void ImageUploader::uploadWithCli(const QString &filePath, const QString &docume
             error = QStringLiteral("PicGo-Core 退出码 %1。").arg(exitCode);
         if (error.size() > 240)
             error = error.left(240) + QStringLiteral("…");
-        saveLocal(filePath, documentPath, temporary, preferredName,
+        if (requireRemote) {
+            Result result;
+            result.error = QStringLiteral("PicGo-Core 上传失败：%1").arg(error);
+            if (temporary)
+                QFile::remove(filePath);
+            if (callback)
+                callback(result);
+            return;
+        }
+        saveLocal(filePath, documentPath, temporary, preferredName, false,
                   QStringLiteral("PicGo-Core 上传失败，已保存到本地：%1").arg(error),
                   std::move(callback));
     });
 
     connect(process, &QProcess::errorOccurred, this,
             [this, process, program, settled, filePath, documentPath, temporary,
-             preferredName, callback](QProcess::ProcessError error) {
+             preferredName, requireRemote, callback](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart || *settled)
             return;
         *settled = true;
         process->deleteLater();
-        saveLocal(filePath, documentPath, temporary, preferredName,
+        if (requireRemote) {
+            Result result;
+            result.error = QStringLiteral("PicGo-Core 无法启动：%1").arg(program);
+            if (temporary)
+                QFile::remove(filePath);
+            if (callback)
+                callback(result);
+            return;
+        }
+        saveLocal(filePath, documentPath, temporary, preferredName, false,
                   QStringLiteral("PicGo-Core 无法启动（%1），已保存到本地。")
                       .arg(program),
                   std::move(callback));
@@ -483,7 +550,7 @@ void ImageUploader::uploadWithCli(const QString &filePath, const QString &docume
 
 void ImageUploader::uploadWithApp(const QString &filePath, const QString &documentPath,
                                   bool temporary, const QString &preferredName,
-                                  Callback callback, int attempt)
+                                  bool requireRemote, Callback callback, int attempt)
 {
     QNetworkRequest request(QUrl(QStringLiteral("http://127.0.0.1:36677/upload")));
     request.setHeader(QNetworkRequest::ContentTypeHeader,
@@ -503,7 +570,7 @@ void ImageUploader::uploadWithApp(const QString &filePath, const QString &docume
 
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, filePath, documentPath, temporary, preferredName,
-             callback, attempt]() {
+             requireRemote, callback, attempt]() {
         const int status = reply->attribute(
             QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString bodyText = QString::fromUtf8(reply->readAll());
@@ -534,9 +601,9 @@ void ImageUploader::uploadWithApp(const QString &filePath, const QString &docume
                 if (QProcess::startDetached(appPath, QStringList())) {
                     QTimer::singleShot(5000, this,
                                        [this, filePath, documentPath, temporary,
-                                        preferredName, callback]() {
+                                        preferredName, requireRemote, callback]() {
                         uploadWithApp(filePath, documentPath, temporary,
-                                      preferredName, callback, 1);
+                                      preferredName, requireRemote, callback, 1);
                     });
                     return;
                 }
@@ -548,7 +615,16 @@ void ImageUploader::uploadWithApp(const QString &filePath, const QString &docume
             : QStringLiteral("无法连接 PicGo 应用：%1").arg(networkError);
         if (bodyText.trimmed().size() > 0 && status != 200)
             error += QStringLiteral(" ") + bodyText.trimmed().left(160);
-        saveLocal(filePath, documentPath, temporary, preferredName,
+        if (requireRemote) {
+            Result result;
+            result.error = error;
+            if (temporary)
+                QFile::remove(filePath);
+            if (callback)
+                callback(result);
+            return;
+        }
+        saveLocal(filePath, documentPath, temporary, preferredName, false,
                   QStringLiteral("%1 已保存到本地。").arg(error),
                   std::move(callback));
     });

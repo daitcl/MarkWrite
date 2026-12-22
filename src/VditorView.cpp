@@ -128,6 +128,11 @@ void VditorBridge::onImagePasted(const QString &base64)
     emit imagePasted(image);
 }
 
+void VditorBridge::onImageContextMenu(const QString &source)
+{
+    emit imageContextMenuRequested(source);
+}
+
 VditorView::VditorView(QWidget *parent)
     : QWidget(parent)
 {
@@ -136,6 +141,7 @@ VditorView::VditorView(QWidget *parent)
     m_view = new VditorWebView(this);
     m_view->setObjectName(QStringLiteral("vditorWebView"));
     m_view->setFocusPolicy(Qt::StrongFocus);
+    // 原生菜单由页面 contextmenu 监听触发 Qt QMenu 弹出；这里禁止 WebEngine 自带菜单。
     m_view->setContextMenuPolicy(Qt::NoContextMenu);
     static_cast<VditorWebView *>(m_view)->setZoomPercent(m_zoomPercent);
     static_cast<VditorWebView *>(m_view)->zoomStepHandler = [this](int direction) {
@@ -187,6 +193,8 @@ VditorView::VditorView(QWidget *parent)
     connect(m_bridge, &VditorBridge::cursorPositionChanged,
             this, &VditorView::cursorPositionChanged);
     connect(m_bridge, &VditorBridge::imagePasted, this, &VditorView::imagePasted);
+    connect(m_bridge, &VditorBridge::imageContextMenuRequested,
+            this, &VditorView::imageContextMenuRequested);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

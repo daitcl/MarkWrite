@@ -116,6 +116,11 @@ private:
     void insertImageFile(const QString &path);
     void insertClipboardImage(const QImage &image, DocumentTab *tab);
     void insertImageMarkdown(const QString &target, const QString &alt, DocumentTab *tab);
+    void uploadAllLocalImages();
+    void uploadNextLocalImage(DocumentTab *tab, const QStringList &paths, int index,
+                              int succeeded, int failed, const QString &firstError);
+    void uploadImageSource(DocumentTab *tab, const QString &source);
+    void showImageContextMenu(DocumentTab *tab, const QString &source);
     void showStatisticsMenu();
     void updateSidebarRoot(const QString &path);
     void applyMode(int mode);
@@ -206,6 +211,7 @@ private:
     bool m_imagePreferRelative = true;
     bool m_imageAddDotSlash = false;
     bool m_imageEscapeUrl = false;
+    bool m_imageUploadBusy = false;
 };
 
 #endif // MAINWINDOW_H

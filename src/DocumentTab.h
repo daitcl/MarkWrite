@@ -50,6 +50,9 @@ public:
 
     QString markdown() const;
     void setMarkdown(const QString &text, const QString &path = QString());
+    // 程序化替换正文（例如批量上传图片后改写链接）：保留当前模式、光标行列与滚动位置，
+    // 但把文档标记为已修改，等待用户保存。
+    void replaceMarkdown(const QString &text);
 
     // 切换标签时刷新状态栏统计，避免显示上一个文档的字数。
     void refreshMetrics();
@@ -83,6 +86,8 @@ signals:
     void externalChangeReloaded();
     // 外部内容与本地未保存修改冲突，界面已显示非模态提示条。
     void externalConflictDetected();
+    // Live/Read 中右键点击了图片，source 为图片的 src 属性。
+    void imageContextMenuRequested(const QString &source);
 
 private slots:
     void renderPreview();

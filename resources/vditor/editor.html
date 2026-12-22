@@ -3464,6 +3464,41 @@
   window.setTimeout(mwSpellBindObserver, 400);
   window.setTimeout(mwSpellBindObserver, 1500);
 
+  // 拦截正文图片的右键菜单，交给 Qt 侧弹出“上传此图片”等原生菜单。
+  // Vditor IR 会在右键进入图片节点时把预览切成源码标记，因此先在 mousedown
+  // 记录命中的图片 src，并阻止这次右键改变光标/切换编辑态。
+  var mwContextImageSrc = "";
+  var mwContextImageAt = 0;
+  function mwContextImageElement(target) {
+    if (!target || !target.closest) return null;
+    var img = target.closest("img");
+    if (img && img.closest(".vditor-reset, .vditor-preview")) return img;
+    var node = target.closest('.vditor-ir__node[data-type="img"]');
+    if (node) return node.querySelector("img");
+    return null;
+  }
+  document.addEventListener("mousedown", function (event) {
+    if (event.button !== 2) return;
+    var img = mwContextImageElement(event.target);
+    if (!img) return;
+    var src = img.getAttribute("src") || "";
+    if (!src) return;
+    mwContextImageSrc = src;
+    mwContextImageAt = Date.now();
+    event.stopPropagation();
+  }, true);
+  document.addEventListener("contextmenu", function (event) {
+    var img = mwContextImageElement(event.target);
+    var src = img ? (img.getAttribute("src") || "") : "";
+    if (!src && mwContextImageSrc && Date.now() - mwContextImageAt < 2000)
+      src = mwContextImageSrc;
+    mwContextImageSrc = "";
+    if (!src || !bridge || !bridge.onImageContextMenu) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    bridge.onImageContextMenu(src);
+  }, true);
+
   new QWebChannel(qt.webChannelTransport, function (channel) {
     bridge = channel.objects.bridge;
     bridge.markdownSet.connect(function (markdown) {

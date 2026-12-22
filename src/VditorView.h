@@ -30,6 +30,7 @@ public slots:
     void onBlur();
     void onCursorPosition(int line, int column);
     void onImagePasted(const QString &base64);
+    void onImageContextMenu(const QString &source);
 
 signals:
     void ready();
@@ -37,6 +38,7 @@ signals:
     void focusChanged(bool focused);
     void cursorPositionChanged(int line, int column);
     void imagePasted(const QImage &image);
+    void imageContextMenuRequested(const QString &source);
 
     // C++ -> JS
     void markdownSet(const QString &markdown);
@@ -94,6 +96,7 @@ signals:
     void focusChanged(bool focused);
     void cursorPositionChanged(int line, int column);
     void imagePasted(const QImage &image);
+    void imageContextMenuRequested(const QString &source);
     void zoomChanged(int percent);
 
 private:

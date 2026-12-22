@@ -6,6 +6,7 @@
 #include "FindBar.h"
 #include "FolderSearchDialog.h"
 #include "HistoryDialog.h"
+#include "ImageReferences.h"
 #include "ImageUploader.h"
 #include "MarkdownEditor.h"
 #include "MarkdownRenderer.h"
@@ -25,6 +26,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDockWidget>
@@ -411,8 +413,9 @@ MainWindow::MainWindow(QWidget *parent)
     QAction *commentAct = new QAction(QStringLiteral("注释"), this);
     QAction *linkAct = new QAction(QStringLiteral("超链接"), this);
     linkAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+K")));
-    QAction *imageAct = new QAction(QStringLiteral("图片…"), this);
+    QAction *imageAct = new QAction(QStringLiteral("插入图片…"), this);
     imageAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+    QAction *uploadAllImagesAct = new QAction(QStringLiteral("上传所有本地图片"), this);
 
     m_liveAction = new QAction(QStringLiteral("实时渲染"), this);
     m_liveAction->setCheckable(true);
@@ -501,6 +504,7 @@ MainWindow::MainWindow(QWidget *parent)
     editMenu->addAction(copyHtmlAct);
     editMenu->addSeparator();
     editMenu->addAction(imageAct);
+    editMenu->addAction(uploadAllImagesAct);
     editMenu->addAction(linkAct);
 
     // ---- 段落 ----
@@ -541,7 +545,9 @@ MainWindow::MainWindow(QWidget *parent)
     formatMenu->addAction(subAct);
     formatMenu->addSeparator();
     formatMenu->addAction(linkAct);
-    formatMenu->addAction(imageAct);
+    QMenu *imageMenu = formatMenu->addMenu(QStringLiteral("图片"));
+    imageMenu->addAction(imageAct);
+    imageMenu->addAction(uploadAllImagesAct);
     formatMenu->addAction(commentAct);
 
     // ---- 发布（mdnice 风格）----
@@ -714,6 +720,8 @@ MainWindow::MainWindow(QWidget *parent)
             return;
         insertImageFile(path);
     });
+    connect(uploadAllImagesAct, &QAction::triggered,
+            this, &MainWindow::uploadAllLocalImages);
 
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
@@ -851,6 +859,8 @@ DocumentTab *MainWindow::createTab(const QString &path)
     // LiveMode 的 Vditor 和源码模式的 QPlainTextEdit 都走同一个图片服务。
     connect(tab->vditor(), &VditorView::imagePasted, this,
             [this, tab](const QImage &image) { insertClipboardImage(image, tab); });
+    connect(tab, &DocumentTab::imageContextMenuRequested, this,
+            [this, tab](const QString &source) { showImageContextMenu(tab, source); });
     connect(tab->editor(), &MarkdownEditor::imagePasted, this,
             [this, tab](const QImage &image) { insertClipboardImage(image, tab); });
 
@@ -1797,6 +1807,220 @@ void MainWindow::insertImageFile(const QString &path)
         else
             statusBar()->showMessage(QStringLiteral("图片已保存到 %1").arg(result.localPath), 5000);
     });
+}
+
+void MainWindow::uploadAllLocalImages()
+{
+    DocumentTab *tab = currentTab();
+    const QString title = QStringLiteral("上传所有本地图片");
+    if (!tab) {
+        QMessageBox::information(this, title, QStringLiteral("当前没有打开的文档。"));
+        return;
+    }
+    if (m_imageUploadBusy) {
+        statusBar()->showMessage(QStringLiteral("图片上传任务正在进行，请稍候…"), 3000);
+        return;
+    }
+
+    const QVector<ImageReference> refs = findImageReferences(tab->markdown(), tab->filePath());
+    QStringList paths;
+    QSet<QString> seen;
+    for (const ImageReference &ref : refs) {
+        if (!ref.isLocal || ref.localPath.isEmpty())
+            continue;
+        const QFileInfo info(ref.localPath);
+        QString key = info.exists() ? info.canonicalFilePath()
+                                    : QDir::cleanPath(info.absoluteFilePath());
+        if (key.isEmpty())
+            key = QDir::cleanPath(info.absoluteFilePath());
+#ifdef Q_OS_WIN
+        key = key.toLower();
+#endif
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        paths.append(QDir::cleanPath(info.absoluteFilePath()));
+    }
+
+    if (paths.isEmpty()) {
+        QMessageBox::information(this, title,
+                                 QStringLiteral("当前文档中没有找到需要上传的本地图片。"));
+        return;
+    }
+    if (!m_imageService->canUploadToCloud()) {
+        QMessageBox::information(
+            this, title,
+            QStringLiteral("尚未配置可用的图片上传服务。\n\n"
+                           "请先打开“文件 → 偏好设置 → 图像”，配置 PicGo-Core 或 PicGo 应用，"
+                           "再上传本地图片。"));
+        return;
+    }
+
+    m_imageUploadBusy = true;
+    uploadNextLocalImage(tab, paths, 0, 0, 0, QString());
+}
+
+void MainWindow::uploadNextLocalImage(DocumentTab *tab, const QStringList &paths, int index,
+                                      int succeeded, int failed, const QString &firstError)
+{
+    QPointer<DocumentTab> guard(tab);
+    if (!guard) {
+        m_imageUploadBusy = false;
+        statusBar()->clearMessage();
+        return;
+    }
+    if (index >= paths.size()) {
+        m_imageUploadBusy = false;
+        if (failed == 0) {
+            statusBar()->showMessage(
+                QStringLiteral("已上传全部本地图片（共 %1 张）").arg(succeeded), 6000);
+            return;
+        }
+        statusBar()->showMessage(
+            QStringLiteral("图片上传完成：成功 %1 张，失败 %2 张").arg(succeeded).arg(failed),
+            8000);
+        QMessageBox::warning(
+            this, QStringLiteral("上传所有本地图片"),
+            QStringLiteral("图片上传完成：成功 %1 张，失败 %2 张。\n\n%3")
+                .arg(succeeded).arg(failed).arg(firstError));
+        return;
+    }
+
+    const QString path = paths.at(index);
+    const int currentNumber = index + 1;
+    statusBar()->showMessage(
+        QStringLiteral("正在上传图片（%1/%2）：%3")
+            .arg(currentNumber).arg(paths.size()).arg(QFileInfo(path).fileName()),
+        0);
+
+    m_imageService->uploadToCloud(
+        path, guard->filePath(),
+        [this, guard, paths, index, succeeded, failed, firstError, path](
+            const ImageUploader::Result &result) {
+            if (!guard) {
+                m_imageUploadBusy = false;
+                statusBar()->clearMessage();
+                return;
+            }
+            int nextSucceeded = succeeded;
+            int nextFailed = failed;
+            QString nextFirstError = firstError;
+            if (result.ok && result.uploaded && !result.target.trimmed().isEmpty()) {
+                const QString currentMarkdown = guard->markdown();
+                const QString updated = replaceLocalImagePath(
+                    currentMarkdown, guard->filePath(), path, result.target);
+                if (updated != currentMarkdown) {
+                    guard->replaceMarkdown(updated);
+                    ++nextSucceeded;
+                } else {
+                    ++nextFailed;
+                    if (nextFirstError.isEmpty()) {
+                        nextFirstError = QStringLiteral("%1：上传成功，但未在文档中找到对应的本地图片引用")
+                                             .arg(QFileInfo(path).fileName());
+                    }
+                }
+            } else {
+                ++nextFailed;
+                if (nextFirstError.isEmpty()) {
+                    QString reason = result.error.trimmed();
+                    if (reason.isEmpty())
+                        reason = QStringLiteral("未知错误");
+                    nextFirstError = QStringLiteral("%1：%2").arg(QFileInfo(path).fileName(), reason);
+                }
+            }
+            QTimer::singleShot(0, this,
+                               [this, guard, paths, index, nextSucceeded, nextFailed,
+                                nextFirstError]() {
+                if (!guard) {
+                    m_imageUploadBusy = false;
+                    statusBar()->clearMessage();
+                    return;
+                }
+                uploadNextLocalImage(guard.data(), paths, index + 1, nextSucceeded,
+                                     nextFailed, nextFirstError);
+            });
+        });
+}
+
+void MainWindow::showImageContextMenu(DocumentTab *tab, const QString &source)
+{
+    if (!tab)
+        return;
+    if (m_imageUploadBusy) {
+        statusBar()->showMessage(QStringLiteral("图片上传任务正在进行，请稍候…"), 3000);
+        return;
+    }
+    const QString localPath = resolveLocalImagePath(source, tab->filePath());
+    QMenu menu(this);
+    QAction *uploadAct = menu.addAction(QStringLiteral("上传此图片"));
+    uploadAct->setEnabled(!localPath.isEmpty());
+    QPointer<DocumentTab> guard(tab);
+    connect(uploadAct, &QAction::triggered, this, [this, guard, source]() {
+        if (guard)
+            uploadImageSource(guard.data(), source);
+    });
+    menu.exec(QCursor::pos());
+}
+
+void MainWindow::uploadImageSource(DocumentTab *tab, const QString &source)
+{
+    if (!tab)
+        return;
+    if (m_imageUploadBusy) {
+        statusBar()->showMessage(QStringLiteral("图片上传任务正在进行，请稍候…"), 3000);
+        return;
+    }
+    const QString localPath = resolveLocalImagePath(source, tab->filePath());
+    if (localPath.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("这张图片不是本地图片，无需上传。"), 4000);
+        return;
+    }
+    const QFileInfo info(localPath);
+    if (!info.exists() || !info.isFile()) {
+        const QString message = QStringLiteral("本地图片文件不存在：%1").arg(localPath);
+        statusBar()->showMessage(message, 6000);
+        QMessageBox::warning(this, QStringLiteral("上传此图片"), message);
+        return;
+    }
+    if (!m_imageService->canUploadToCloud()) {
+        QMessageBox::information(
+            this, QStringLiteral("上传此图片"),
+            QStringLiteral("尚未配置可用的图片上传服务。\n\n"
+                           "请先打开“文件 → 偏好设置 → 图像”，配置 PicGo-Core 或 PicGo 应用，"
+                           "再上传这张图片。"));
+        return;
+    }
+
+    m_imageUploadBusy = true;
+    QPointer<DocumentTab> guard(tab);
+    const QString fileName = info.fileName();
+    statusBar()->showMessage(QStringLiteral("正在上传图片：%1").arg(fileName), 0);
+    m_imageService->uploadToCloud(
+        info.absoluteFilePath(), tab->filePath(),
+        [this, guard, localPath, fileName](const ImageUploader::Result &result) {
+            m_imageUploadBusy = false;
+            if (!guard)
+                return;
+            if (!result.ok || !result.uploaded || result.target.trimmed().isEmpty()) {
+                QString reason = result.error.trimmed();
+                if (reason.isEmpty())
+                    reason = QStringLiteral("未知错误");
+                statusBar()->showMessage(QStringLiteral("图片上传失败：%1").arg(reason), 6000);
+                QMessageBox::warning(this, QStringLiteral("上传此图片"), reason);
+                return;
+            }
+            const QString currentMarkdown = guard->markdown();
+            const QString updated = replaceLocalImagePath(
+                currentMarkdown, guard->filePath(), localPath, result.target);
+            if (updated != currentMarkdown) {
+                guard->replaceMarkdown(updated);
+                statusBar()->showMessage(
+                    QStringLiteral("图片已上传并更新链接：%1").arg(fileName), 5000);
+            } else {
+                statusBar()->showMessage(
+                    QStringLiteral("图片已上传，但未在文档中找到对应的本地图片引用"), 6000);
+            }
+        });
 }
 
 void MainWindow::insertClipboardImage(const QImage &image, DocumentTab *tab)

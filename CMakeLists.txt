@@ -17,6 +17,7 @@ add_executable(MarkWrite
     src/MarkdownRenderer.cpp
     src/MermaidRenderer.cpp
     src/ImageLayout.cpp
+    src/ImageReferences.cpp
     src/ImageUploader.cpp
     src/RemoteImages.cpp
     src/HistoryManager.cpp

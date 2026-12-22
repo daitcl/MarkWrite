@@ -50,6 +50,10 @@ public:
                      Callback callback);
     void uploadFile(const QString &filePath, const QString &documentPath,
                     Callback callback);
+    // 仅上传到图床并返回远程 URL，不复制到本地 assets；未配置图床或上传失败时直接返回错误。
+    void uploadToCloud(const QString &filePath, const QString &documentPath,
+                       Callback callback);
+    bool canUploadToCloud() const;
 
     // 供设置界面 / 自动探测使用。
     static QString detectPicGoCli(const QString &preferredPath = QString());
@@ -62,16 +66,16 @@ private:
     Backend resolveBackend() const;
     void processFile(const QString &filePath, const QString &documentPath,
                      bool temporary, const QString &preferredName,
-                     Callback callback);
+                     bool requireRemote, Callback callback);
     void saveLocal(const QString &filePath, const QString &documentPath,
                    bool temporary, const QString &preferredName,
-                   const QString &warning, Callback callback);
+                   bool requireRemote, const QString &warning, Callback callback);
     void uploadWithCli(const QString &filePath, const QString &documentPath,
                        bool temporary, const QString &preferredName,
-                       Callback callback);
+                       bool requireRemote, Callback callback);
     void uploadWithApp(const QString &filePath, const QString &documentPath,
                        bool temporary, const QString &preferredName,
-                       Callback callback, int attempt = 0);
+                       bool requireRemote, Callback callback, int attempt = 0);
 
     QString localFolderFor(const QString &documentPath) const;
     QString markdownTargetFor(const QString &absolutePath,
