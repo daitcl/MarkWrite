@@ -602,6 +602,17 @@ int runFeatureTests()
               "replace skips remote image");
         check(updated.contains(QStringLiteral("![spaced](<assets/b c.png>)")),
               "replace keeps other local image");
+        const QString remoteToLocal = replaceImageTarget(
+            imageMarkdown, docPath, QStringLiteral("https://example.com/x.png"),
+            QStringLiteral("assets/x.png"));
+        check(remoteToLocal.contains(QStringLiteral("![remote](assets/x.png)")),
+              "replace remote image target with local path");
+        const QString htmlRemoteToLocal = replaceImageTarget(
+            QStringLiteral("<img src=\"https://example.com/x.png\" alt=\"r\">"), docPath,
+            QStringLiteral("https://example.com/x.png"), QStringLiteral("assets/x.png"));
+        check(htmlRemoteToLocal
+                  == QStringLiteral("<img src=\"assets/x.png\" alt=\"r\">"),
+              "replace remote html image target with local path");
         check(resolveLocalImagePath(QStringLiteral("assets/a.png"), docPath) == assetA,
               "resolve local image path");
         check(resolveLocalImagePath(QStringLiteral("assets/a.png?mw_reload=123"), docPath)
@@ -1614,16 +1625,26 @@ int runImageUiTest()
     const bool movedOk = movedJs.endsWith(QStringLiteral("|blocked")) && signalReceived
         && signalSource.contains(QStringLiteral("assets/pic.png"));
 
-    bool placeholderSignal = false;
+    bool placeholderPromptShown = false;
+    bool pathSignal = false;
     int placeholderLine = 0;
     int placeholderColumn = 0;
     QString placeholderSnapshot;
-    QObject::connect(tab.vditor(), &VditorView::imagePlaceholderCandidate, &tab,
-                     [&](int line, int column, const QString &markdown) {
-                         placeholderSignal = true;
+    QString placeholderPath;
+    QObject::connect(tab.vditor(), &VditorView::imagePlaceholderPathEntered, &tab,
+                     [&](int line, int column, const QString &markdown,
+                         const QString &path) {
+                         pathSignal = true;
                          placeholderLine = line;
                          placeholderColumn = column;
                          placeholderSnapshot = markdown;
+                         placeholderPath = path;
+                         int newColumn = column;
+                         const QString updated = replaceEmptyImagePlaceholder(
+                             markdown, line, column,
+                             QStringLiteral("![](%1)").arg(path), &newColumn);
+                         if (updated != markdown)
+                             tab.replaceMarkdown(updated, line, qMax(1, newColumn));
                      });
     QString typedResult;
     {
@@ -1644,8 +1665,50 @@ int runImageUiTest()
         loop.exec();
     }
     pump(800);
-    const bool placeholderOk = placeholderSignal && placeholderColumn > 0
-        && placeholderSnapshot.contains(QStringLiteral("![]()"));
+    QString promptCheck;
+    {
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var p=document.getElementById('mw-image-path-prompt');"
+                "if(!p)return 'missing';var i=p.querySelector('input');"
+                "var b=p.querySelector('button');"
+                "return (i&&i.placeholder==='输入图片路径'?'input-ok':'input-fail')"
+                "+'|'+(b?'button-ok':'button-fail')"
+                "+'|'+(document.activeElement===i?'focus-ok':'focus-fail');})()"),
+            [&](const QVariant &v) {
+                promptCheck = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        placeholderPromptShown = promptCheck.contains(QStringLiteral("input-ok"))
+            && promptCheck.contains(QStringLiteral("button-ok"))
+            && promptCheck.contains(QStringLiteral("focus-ok"));
+    }
+    {
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var p=document.getElementById('mw-image-path-prompt');"
+                "if(!p)return 'missing';var i=p.querySelector('input');"
+                "i.value='https://example.com/manual.png';"
+                "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,"
+                "cancelable:true}));return 'submitted';})()"),
+            [&](const QVariant &v) {
+                Q_UNUSED(v);
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    pump(800);
+    const bool placeholderOk = placeholderPromptShown && pathSignal
+        && placeholderColumn > 0
+        && placeholderSnapshot.contains(QStringLiteral("![]()"))
+        && placeholderPath == QStringLiteral("https://example.com/manual.png")
+        && tab.markdown().contains(
+            QStringLiteral("![](https://example.com/manual.png)"));
 
     QString reloadType;
     {
@@ -1696,6 +1759,9 @@ int runImageUiTest()
         << " typed=" << typedResult
         << " placeholderPos=" << placeholderLine << ":" << placeholderColumn
         << " placeholderSnapshot=" << placeholderSnapshot.simplified()
+        << " placeholderPath=" << placeholderPath
+        << " promptCheck=" << promptCheck
+        << " markdownAfter=" << tab.markdown().simplified()
         << " reloadType=" << reloadType
         << " reloadedSrc=" << reloadedSrc
         << " source=" << signalSource

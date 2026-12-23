@@ -31,7 +31,9 @@ public slots:
     void onCursorPosition(int line, int column);
     void onImagePasted(const QString &base64);
     void onImageContextMenu(const QString &source);
-    void onImagePlaceholderCandidate(int line, int column, const QString &markdown);
+    void onImagePlaceholderBrowse(int line, int column, const QString &markdown);
+    void onImagePlaceholderPath(int line, int column, const QString &markdown,
+                                const QString &path);
 
 signals:
     void ready();
@@ -40,7 +42,9 @@ signals:
     void cursorPositionChanged(int line, int column);
     void imagePasted(const QImage &image);
     void imageContextMenuRequested(const QString &source);
-    void imagePlaceholderCandidate(int line, int column, const QString &markdown);
+    void imagePlaceholderBrowseRequested(int line, int column, const QString &markdown);
+    void imagePlaceholderPathEntered(int line, int column, const QString &markdown,
+                                     const QString &path);
 
     // C++ -> JS
     void markdownSet(const QString &markdown);
@@ -101,7 +105,9 @@ signals:
     void cursorPositionChanged(int line, int column);
     void imagePasted(const QImage &image);
     void imageContextMenuRequested(const QString &source);
-    void imagePlaceholderCandidate(int line, int column, const QString &markdown);
+    void imagePlaceholderBrowseRequested(int line, int column, const QString &markdown);
+    void imagePlaceholderPathEntered(int line, int column, const QString &markdown,
+                                     const QString &path);
     void zoomChanged(int percent);
 
 private:

@@ -642,6 +642,42 @@ QString replaceLocalImagePath(const QString &markdown, const QString &documentPa
     return result;
 }
 
+QString decodedImageTarget(const ImageReference &reference)
+{
+    QString target = reference.target.trimmed();
+    if (reference.isHtml)
+        return decodeHtmlEntities(target);
+    return decodeMarkdownEscapes(target);
+}
+
+QString replaceImageTarget(const QString &markdown, const QString &documentPath,
+                           const QString &source, const QString &newTarget)
+{
+    const QString replacementUrl = newTarget.trimmed();
+    if (replacementUrl.isEmpty())
+        return markdown;
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(markdown, documentPath, source);
+    if (matches.isEmpty())
+        return markdown;
+
+    QString result = markdown;
+    for (int i = matches.size() - 1; i >= 0; --i) {
+        const ImageReference &ref = matches.at(i);
+        QString replacement;
+        if (ref.htmlAttribute) {
+            replacement = escapeHtmlAttribute(replacementUrl);
+        } else if (!ref.angleWrapped
+                   && containsUnsafeMarkdownDestination(replacementUrl)) {
+            replacement = QStringLiteral("<%1>").arg(replacementUrl);
+        } else {
+            replacement = replacementUrl;
+        }
+        result.replace(ref.start, ref.end - ref.start, replacement);
+    }
+    return result;
+}
+
 bool sameLocalFilePath(const QString &left, const QString &right)
 {
     if (left.trimmed().isEmpty() || right.trimmed().isEmpty())

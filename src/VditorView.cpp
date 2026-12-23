@@ -133,9 +133,15 @@ void VditorBridge::onImageContextMenu(const QString &source)
     emit imageContextMenuRequested(source);
 }
 
-void VditorBridge::onImagePlaceholderCandidate(int line, int column, const QString &markdown)
+void VditorBridge::onImagePlaceholderBrowse(int line, int column, const QString &markdown)
 {
-    emit imagePlaceholderCandidate(qMax(1, line), qMax(1, column), markdown);
+    emit imagePlaceholderBrowseRequested(qMax(1, line), qMax(1, column), markdown);
+}
+
+void VditorBridge::onImagePlaceholderPath(int line, int column, const QString &markdown,
+                                          const QString &path)
+{
+    emit imagePlaceholderPathEntered(qMax(1, line), qMax(1, column), markdown, path);
 }
 
 VditorView::VditorView(QWidget *parent)
@@ -200,8 +206,10 @@ VditorView::VditorView(QWidget *parent)
     connect(m_bridge, &VditorBridge::imagePasted, this, &VditorView::imagePasted);
     connect(m_bridge, &VditorBridge::imageContextMenuRequested,
             this, &VditorView::imageContextMenuRequested);
-    connect(m_bridge, &VditorBridge::imagePlaceholderCandidate,
-            this, &VditorView::imagePlaceholderCandidate);
+    connect(m_bridge, &VditorBridge::imagePlaceholderBrowseRequested,
+            this, &VditorView::imagePlaceholderBrowseRequested);
+    connect(m_bridge, &VditorBridge::imagePlaceholderPathEntered,
+            this, &VditorView::imagePlaceholderPathEntered);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

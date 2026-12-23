@@ -54,6 +54,15 @@ QString resolveLocalImagePath(const QString &target, const QString &documentPath
 QString replaceLocalImagePath(const QString &markdown, const QString &documentPath,
                               const QString &absolutePath, const QString &newTarget);
 
+// Returns the image target without Markdown/HTML escaping, suitable for loading
+// or downloading the referenced image.
+QString decodedImageTarget(const ImageReference &reference);
+
+// Replaces every reference matching source (local or remote) with newTarget,
+// preserving alt text, titles, angle brackets, quotes and surrounding syntax.
+QString replaceImageTarget(const QString &markdown, const QString &documentPath,
+                           const QString &source, const QString &newTarget);
+
 // Converts all references matching source between Markdown and HTML syntax.
 // zoomPercent < 0 keeps the current zoom when converting to HTML.
 QString convertImageSyntax(const QString &markdown, const QString &documentPath,

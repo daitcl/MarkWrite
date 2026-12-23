@@ -122,8 +122,10 @@ private:
     void prepareLocalImageTarget(const QString &path, DocumentTab *tab,
                                  std::function<void(const QString &target, const QString &localPath)> callback);
     void insertImageMarkdown(const QString &target, const QString &alt, DocumentTab *tab);
-    void onImagePlaceholderCandidate(DocumentTab *tab, int line, int column,
-                                     const QString &markdown);
+    void onImagePlaceholderBrowse(DocumentTab *tab, int line, int column,
+                                  const QString &markdown);
+    void insertImageAtPlaceholderPath(DocumentTab *tab, int line, int column,
+                                      const QString &path, const QString &markdown);
     void insertLocalImageAtPlaceholder(DocumentTab *tab, int line, int column,
                                        const QString &path, const QString &markdown);
     void replacePlaceholderWithImage(DocumentTab *tab, int line, int column,

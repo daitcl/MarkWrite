@@ -51,6 +51,9 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPageSize>
 #include <QPainter>
 #include <QPainterPath>
@@ -61,6 +64,7 @@
 #include <QPrinter>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSet>
 #include <QSignalBlocker>
@@ -229,6 +233,71 @@ bool moveLocalFile(const QString &source, const QString &destination, QString *e
     if (error)
         *error = QStringLiteral("无法移动文件到：%1").arg(destination);
     return false;
+}
+
+QString remoteImageFileName(const QString &source)
+{
+    QUrl url(source.trimmed());
+    QString name = QUrl::fromPercentEncoding(url.fileName().toUtf8()).trimmed();
+    name.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|\\x00-\\x1F]")),
+                 QStringLiteral("-"));
+    if (name.isEmpty())
+        name = QStringLiteral("image");
+    if (QFileInfo(name).suffix().isEmpty())
+        name += QStringLiteral(".png");
+    return name;
+}
+
+void downloadRemoteImage(
+    QObject *context, const QString &source, const QString &destination,
+    std::function<void(bool ok, const QString &error)> callback)
+{
+    QUrl url(source.trimmed());
+    if (!url.isValid()
+        || (url.scheme().compare(QLatin1String("http"), Qt::CaseInsensitive) != 0
+            && url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) != 0)) {
+        if (callback)
+            callback(false, QStringLiteral("仅支持下载 http/https 图片地址。"));
+        return;
+    }
+    QDir().mkpath(QFileInfo(destination).absolutePath());
+    QNetworkAccessManager *manager = new QNetworkAccessManager(context);
+    manager->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("MarkWrite/0.3"));
+    QNetworkReply *reply = manager->get(request);
+    QTimer *timer = new QTimer(reply);
+    timer->setSingleShot(true);
+    QObject::connect(timer, &QTimer::timeout, reply, [reply]() { reply->abort(); });
+    timer->start(20000);
+    QObject::connect(reply, &QNetworkReply::finished, context,
+                     [reply, manager, timer, destination, callback]() {
+                         timer->stop();
+                         const QByteArray data = reply->readAll();
+                         const int status =
+                             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                         QString error;
+                         if (reply->error() != QNetworkReply::NoError) {
+                             error = reply->errorString();
+                         } else if (status >= 400) {
+                             error = QStringLiteral("服务器返回 HTTP %1").arg(status);
+                         } else if (data.isEmpty()) {
+                             error = QStringLiteral("下载内容为空");
+                         }
+                         if (error.isEmpty()) {
+                             QSaveFile file(destination);
+                             if (!file.open(QIODevice::WriteOnly)
+                                 || file.write(data) != data.size() || !file.commit()) {
+                                 error = QStringLiteral("无法写入文件：%1").arg(destination);
+                             }
+                         }
+                         reply->deleteLater();
+                         manager->deleteLater();
+                         if (callback)
+                             callback(error.isEmpty(), error);
+                     });
 }
 
 } // namespace
@@ -926,10 +995,16 @@ DocumentTab *MainWindow::createTab(const QString &path)
     // LiveMode 的 Vditor 和源码模式的 QPlainTextEdit 都走同一个图片服务。
     connect(tab->vditor(), &VditorView::imagePasted, this,
             [this, tab](const QImage &image) { insertClipboardImage(image, tab); });
-    connect(tab->vditor(), &VditorView::imagePlaceholderCandidate, this,
+    connect(tab->vditor(), &VditorView::imagePlaceholderBrowseRequested, this,
             [this, tab](int line, int column, const QString &markdown) {
                 if (tab == currentTab())
-                    onImagePlaceholderCandidate(tab, line, column, markdown);
+                    onImagePlaceholderBrowse(tab, line, column, markdown);
+            });
+    connect(tab->vditor(), &VditorView::imagePlaceholderPathEntered, this,
+            [this, tab](int line, int column, const QString &markdown,
+                        const QString &path) {
+                if (tab == currentTab())
+                    insertImageAtPlaceholderPath(tab, line, column, path, markdown);
             });
     connect(tab, &DocumentTab::imageContextMenuRequested, this,
             [this, tab](const QString &source) { showImageContextMenu(tab, source); });
@@ -2185,8 +2260,8 @@ void MainWindow::prepareLocalImageTarget(
         });
 }
 
-void MainWindow::onImagePlaceholderCandidate(DocumentTab *tab, int line, int column,
-                                             const QString &markdown)
+void MainWindow::onImagePlaceholderBrowse(DocumentTab *tab, int line, int column,
+                                          const QString &markdown)
 {
     if (!tab || m_imagePlaceholderDialogOpen || tab != currentTab())
         return;
@@ -2208,6 +2283,36 @@ void MainWindow::onImagePlaceholderCandidate(DocumentTab *tab, int line, int col
         return;
     }
     insertLocalImageAtPlaceholder(tab, line, column, path, snapshot);
+}
+
+void MainWindow::insertImageAtPlaceholderPath(DocumentTab *tab, int line, int column,
+                                              const QString &path, const QString &snapshot)
+{
+    if (!tab)
+        return;
+    QString target = path.trimmed();
+    if (target.isEmpty())
+        return;
+    if (QDir::isAbsolutePath(target) && QFileInfo::exists(target)) {
+        target = m_imageService->markdownTargetForLocalPath(target, tab->filePath());
+    } else {
+        target = QDir::fromNativeSeparators(target);
+    }
+    if (!target.isEmpty() && !target.startsWith(QLatin1Char('<'))
+        && target.contains(QRegularExpression(QStringLiteral("\\s")))) {
+        target = QStringLiteral("<%1>").arg(target);
+    }
+    const QString markdown = snapshot.isEmpty() ? tab->markdown() : snapshot;
+    const QString imageMarkdown = makeImageMarkdown(target, QString());
+    int newColumn = column;
+    const QString updated = replaceEmptyImagePlaceholder(
+        markdown, line, column, imageMarkdown, &newColumn);
+    if (updated == markdown) {
+        insertImageMarkdown(target, QString(), tab);
+        return;
+    }
+    tab->replaceMarkdown(updated, line, qMax(1, newColumn));
+    statusBar()->showMessage(QStringLiteral("已插入图片"), 2500);
 }
 
 void MainWindow::insertLocalImageAtPlaceholder(DocumentTab *tab, int line, int column,
@@ -2312,6 +2417,56 @@ void MainWindow::copyImageTo(const QString &source)
         return;
     const QVector<ImageReference> matches =
         findImageReferencesForSource(tab->markdown(), tab->filePath(), source);
+    if (!matches.isEmpty() && !matches.first().isLocal) {
+        const QString downloadUrl = decodedImageTarget(matches.first());
+        const QString docDir = tab->filePath().isEmpty()
+            ? QDir::currentPath()
+            : QFileInfo(tab->filePath()).absolutePath();
+        const QString destination = QFileDialog::getSaveFileName(
+            this, QStringLiteral("复制图片到"),
+            QDir(docDir).filePath(remoteImageFileName(downloadUrl)),
+            QString::fromLatin1(kImageFileFilter));
+        if (destination.isEmpty())
+            return;
+        const QString finalDestination = QFileInfo(destination).absoluteFilePath();
+        if (QFileInfo::exists(finalDestination) && !QFile::remove(finalDestination)) {
+            QMessageBox::warning(this, QStringLiteral("复制图片失败"),
+                                 QStringLiteral("无法覆盖目标文件：%1").arg(finalDestination));
+            return;
+        }
+        statusBar()->showMessage(QStringLiteral("正在下载图片…"), 0);
+        QPointer<DocumentTab> guard(tab);
+        const QString sourceKey = source;
+        downloadRemoteImage(
+            this, downloadUrl, finalDestination,
+            [this, guard, sourceKey, downloadUrl, finalDestination](bool ok,
+                                                                  const QString &error) {
+                statusBar()->clearMessage();
+                if (!ok) {
+                    QMessageBox::warning(this, QStringLiteral("复制图片失败"),
+                                         error.isEmpty()
+                                             ? QStringLiteral("无法下载图片")
+                                             : error);
+                    return;
+                }
+                if (!guard)
+                    return;
+                const QString newTarget = m_imageService->markdownTargetForLocalPath(
+                    finalDestination, guard->filePath());
+                const QString current = guard->markdown();
+                QString updated = replaceImageTarget(
+                    current, guard->filePath(), sourceKey, newTarget);
+                if (updated == current) {
+                    updated = replaceImageTarget(
+                        current, guard->filePath(), downloadUrl, newTarget);
+                }
+                if (updated != current)
+                    guard->replaceMarkdown(updated);
+                statusBar()->showMessage(
+                    QStringLiteral("线上图片已下载到 %1").arg(finalDestination), 5000);
+            });
+        return;
+    }
     const QString path = matches.isEmpty()
         ? resolveLocalImagePath(source, tab->filePath())
         : resolvedPathForImage(matches.first(), tab->filePath());
@@ -2354,6 +2509,63 @@ void MainWindow::moveImageTo(const QString &source)
         return;
     }
     const ImageReference ref = matches.first();
+    if (!ref.isLocal) {
+        const QString downloadUrl = decodedImageTarget(ref);
+        const QString docDir = tab->filePath().isEmpty()
+            ? QDir::currentPath()
+            : QFileInfo(tab->filePath()).absolutePath();
+        const QString destination = QFileDialog::getSaveFileName(
+            this, QStringLiteral("重命名/移动图片到"),
+            QDir(docDir).filePath(remoteImageFileName(downloadUrl)),
+            QString::fromLatin1(kImageFileFilter));
+        if (destination.isEmpty())
+            return;
+        const QString finalDestination = QFileInfo(destination).absoluteFilePath();
+        if (QFileInfo::exists(finalDestination)) {
+            const auto answer = QMessageBox::question(
+                this, QStringLiteral("重命名/移动图片"),
+                QStringLiteral("目标文件已存在，是否覆盖？\n\n%1").arg(finalDestination));
+            if (answer != QMessageBox::Yes)
+                return;
+            if (!QFile::remove(finalDestination)) {
+                QMessageBox::warning(this, QStringLiteral("移动图片失败"),
+                                     QStringLiteral("无法覆盖目标文件：%1").arg(finalDestination));
+                return;
+            }
+        }
+        statusBar()->showMessage(QStringLiteral("正在下载图片…"), 0);
+        QPointer<DocumentTab> guard(tab);
+        const QString sourceKey = source;
+        downloadRemoteImage(
+            this, downloadUrl, finalDestination,
+            [this, guard, sourceKey, downloadUrl, finalDestination](bool ok,
+                                                                  const QString &error) {
+                statusBar()->clearMessage();
+                if (!ok) {
+                    QMessageBox::warning(this, QStringLiteral("移动图片失败"),
+                                         error.isEmpty()
+                                             ? QStringLiteral("无法下载图片")
+                                             : error);
+                    return;
+                }
+                if (!guard)
+                    return;
+                const QString newTarget = m_imageService->markdownTargetForLocalPath(
+                    finalDestination, guard->filePath());
+                const QString current = guard->markdown();
+                QString updated = replaceImageTarget(
+                    current, guard->filePath(), sourceKey, newTarget);
+                if (updated == current) {
+                    updated = replaceImageTarget(
+                        current, guard->filePath(), downloadUrl, newTarget);
+                }
+                if (updated != current)
+                    guard->replaceMarkdown(updated);
+                statusBar()->showMessage(
+                    QStringLiteral("线上图片已下载到 %1").arg(finalDestination), 5000);
+            });
+        return;
+    }
     const QString referencePath = ref.localPath;
     const QString actualPath = resolvedPathForImage(ref, tab->filePath());
     if (actualPath.isEmpty() || !QFileInfo::exists(actualPath)) {

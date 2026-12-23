@@ -3022,27 +3022,206 @@
   setInterval(renderInlineHtmlImages, 250);
   setInterval(renderDirectives, 250);
 
-  function mwNotifyImagePlaceholderCandidate() {
-    if (!vditor || !bridge || !bridge.onImagePlaceholderCandidate) return;
+  var mwImagePrompt = null;
+
+  function mwHideImagePrompt(restoreRange) {
+    var state = mwImagePrompt;
+    mwImagePrompt = null;
+    if (restoreRange && state && state.range) {
+      try {
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(state.range.cloneRange());
+      } catch (e) { /* 忽略选区恢复失败 */ }
+    }
+    if (state && state.element && state.element.parentNode)
+      state.element.parentNode.removeChild(state.element);
+  }
+
+  function mwPositionImagePrompt() {
+    if (!mwImagePrompt || !mwImagePrompt.element) return;
+    var rect = null;
+    try {
+      if (mwImagePrompt.range) rect = mwImagePrompt.range.getBoundingClientRect();
+    } catch (e) { rect = null; }
+    if (!rect || (!rect.width && !rect.height)) {
+      try {
+        var sel = window.getSelection();
+        if (sel && sel.rangeCount) rect = sel.getRangeAt(0).getBoundingClientRect();
+      } catch (e2) { rect = null; }
+    }
+    if (!rect) return;
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      mwHideImagePrompt(false);
+      return;
+    }
+    var left = rect.left + window.scrollX + 2;
+    var top = rect.top + window.scrollY - 2;
+    var maxLeft = window.scrollX + document.documentElement.clientWidth - 240;
+    mwImagePrompt.element.style.left =
+      Math.max(window.scrollX + 6, Math.min(left, maxLeft)) + "px";
+    mwImagePrompt.element.style.top = Math.max(window.scrollY + 4, top) + "px";
+  }
+
+  function mwCurrentImagePlaceholderPosition() {
+    if (!vditor || !bridge) return null;
     var markdown = "";
     try {
       markdown = vditor.getValue() || "";
     } catch (e) {
       markdown = sourceMarkdown || "";
     }
-    if (!markdown || markdown.indexOf("![]()") < 0) return;
+    if (!markdown || markdown.indexOf("![]()") < 0) return null;
     var position = sourceCaretPosition();
-    if (!position) return;
-    bridge.onImagePlaceholderCandidate(position.line, position.column, markdown);
+    if (!position || position.line < 1 || position.column < 1) return null;
+    var lines = markdown.split("\n");
+    if (position.line > lines.length) return null;
+    var prefixLength = 0;
+    for (var i = 0; i < position.line - 1; i++)
+      prefixLength += lines[i].length + 1;
+    var lineText = lines[position.line - 1] || "";
+    var columnIndex = Math.max(0, Math.min(lineText.length, position.column - 1));
+    var offset = prefixLength + columnIndex;
+    if (offset < 5 || markdown.slice(offset - 5, offset) !== "![]()") return null;
+    return { line: position.line, column: position.column, markdown: markdown };
   }
 
-  // 输入 ![]() 时通知 Qt 侧弹出选图对话框。只在刚输入右括号或粘贴包含
-  // 占位符的文本时检查，避免每次按键都序列化整篇文档。
+  function mwImagePromptSubmissionPosition() {
+    if (!mwImagePrompt || !vditor) return null;
+    var markdown = "";
+    try {
+      markdown = vditor.getValue() || "";
+    } catch (e) {
+      markdown = sourceMarkdown || "";
+    }
+    if (!markdown || markdown.indexOf("![]()") < 0) return null;
+    return {
+      line: mwImagePrompt.line,
+      column: mwImagePrompt.column,
+      markdown: markdown
+    };
+  }
+
+  function mwSubmitImagePathPrompt() {
+    if (!mwImagePrompt || !bridge) return;
+    var input = mwImagePrompt.element.querySelector("input");
+    var value = input ? String(input.value || "").trim() : "";
+    if (!value) {
+      if (input) input.focus();
+      return;
+    }
+    var pos = mwImagePromptSubmissionPosition();
+    mwHideImagePrompt(false);
+    if (!pos) {
+      focusEditor();
+      return;
+    }
+    if (bridge.onImagePlaceholderPath)
+      bridge.onImagePlaceholderPath(pos.line, pos.column, pos.markdown, value);
+    window.setTimeout(focusEditor, 0);
+  }
+
+  function mwBrowseImagePathPrompt() {
+    if (!mwImagePrompt || !bridge) return;
+    var pos = mwImagePromptSubmissionPosition();
+    mwHideImagePrompt(false);
+    if (!pos) {
+      focusEditor();
+      return;
+    }
+    if (bridge.onImagePlaceholderBrowse)
+      bridge.onImagePlaceholderBrowse(pos.line, pos.column, pos.markdown);
+  }
+
+  // 输入 ![]() 后在光标位置显示 Typora 风格的内联图片路径输入框：
+  // 可以直接手动输入地址，也可以点击文件夹按钮选择本地图片。
+  function mwShowImagePathPrompt() {
+    if (!vditor || !bridge) return;
+    var pos = mwCurrentImagePlaceholderPosition();
+    if (!pos) return;
+    mwHideImagePrompt(false);
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    var range = sel.getRangeAt(0).cloneRange();
+
+    var prompt = document.createElement("span");
+    prompt.id = "mw-image-path-prompt";
+    prompt.style.cssText = "position:absolute;z-index:2147483000;display:inline-flex;"
+      + "align-items:center;gap:2px;background:#dedede;border:1px solid #b5b5b5;"
+      + "border-radius:3px;padding:1px 2px;box-shadow:0 1px 3px rgba(0,0,0,.18);"
+      + "vertical-align:middle;";
+
+    var input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "输入图片路径";
+    input.setAttribute("aria-label", "输入图片路径");
+    input.style.cssText = "width:140px;height:22px;border:0;outline:0;background:#efefef;"
+      + "padding:0 6px;font:13px sans-serif;color:#333;";
+    input.addEventListener("input", function (event) {
+      event.stopPropagation();
+    });
+    input.addEventListener("keydown", function (event) {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        mwSubmitImagePathPrompt();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        mwHideImagePrompt(true);
+        focusEditor();
+      }
+    });
+
+    var button = document.createElement("button");
+    button.type = "button";
+    button.title = "选择图片";
+    button.setAttribute("aria-label", "选择图片");
+    button.style.cssText = "width:26px;height:22px;border:0;background:transparent;"
+      + "cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;";
+    button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" '
+      + 'stroke="#555" stroke-width="2" stroke-linejoin="round">'
+      + '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+    button.addEventListener("mousedown", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    button.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      mwBrowseImagePathPrompt();
+    });
+
+    prompt.appendChild(input);
+    prompt.appendChild(button);
+    document.body.appendChild(prompt);
+    mwImagePrompt = { element: prompt, range: range, line: pos.line, column: pos.column };
+    mwPositionImagePrompt();
+    window.setTimeout(function () {
+      if (mwImagePrompt && mwImagePrompt.element === prompt) input.focus();
+    }, 0);
+  }
+
+  document.addEventListener("mousedown", function (event) {
+    if (!mwImagePrompt || !mwImagePrompt.element) return;
+    if (event.target && mwImagePrompt.element.contains(event.target)) return;
+    mwHideImagePrompt(false);
+  }, true);
+  document.addEventListener("scroll", function () {
+    if (mwImagePrompt) mwPositionImagePrompt();
+  }, true);
+  window.addEventListener("resize", function () {
+    if (mwImagePrompt) mwPositionImagePrompt();
+  });
+
+  // 只在刚输入右括号或粘贴包含占位符的文本时检查，避免每次按键都序列化整篇文档。
   document.addEventListener("input", function (event) {
+    if (mwImagePrompt && mwImagePrompt.element
+        && event.target && mwImagePrompt.element.contains(event.target)) return;
+    if (mwImagePrompt) mwHideImagePrompt(false);
     var data = event && event.data != null ? String(event.data) : "";
-    if (!data) return;
-    if (data !== ")" && data.indexOf("![]()") < 0) return;
-    window.setTimeout(mwNotifyImagePlaceholderCandidate, 0);
+    if (!data && (!event || event.inputType !== "insertFromPaste")) return;
+    if (data && data !== ")" && data.indexOf("![]()") < 0) return;
+    window.setTimeout(mwShowImagePathPrompt, 0);
   }, true);
 
   // Vditor 默认把粘贴的图片转成 data:image/png;base64 直接写进正文，
