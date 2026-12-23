@@ -3038,29 +3038,113 @@
       state.element.parentNode.removeChild(state.element);
   }
 
+  function mwCaretRectValid(rect) {
+    if (!rect || !isFinite(rect.left) || !isFinite(rect.top)) return false;
+    if (!rect.width && !rect.height) return false;
+    // 光标位于没有布局的边界节点时，浏览器会返回位于 (0,0) 的空矩形，
+    // 不能把它当成有效坐标，否则弹框会被放到正文左上角。
+    return !!(rect.left || rect.top || rect.right || rect.bottom);
+  }
+
+  function mwCaretRectFromRange(range) {
+    if (!range) return null;
+    try {
+      var list = range.getClientRects ? range.getClientRects() : null;
+      if (list) {
+        for (var i = 0; i < list.length; i++) {
+          if (mwCaretRectValid(list[i])) return list[i];
+        }
+      }
+      var rect = range.getBoundingClientRect();
+      if (mwCaretRectValid(rect)) return rect;
+    } catch (e) { /* 忽略已失效的 Range */ }
+    return null;
+  }
+
+  function mwCaretRectFromNode(node, offset) {
+    if (!node || !node.isConnected) return null;
+    if (node.nodeType !== 3) {
+      var el = node.nodeType === 1 ? node : node.parentElement;
+      var er = el ? el.getBoundingClientRect() : null;
+      return mwCaretRectValid(er) ? er : null;
+    }
+    var length = node.data ? node.data.length : 0;
+    if (length > 0) {
+      var pos = Math.max(0, Math.min(length, offset || 0));
+      try {
+        if (pos > 0) {
+          var before = document.createRange();
+          before.setStart(node, pos - 1);
+          before.setEnd(node, pos);
+          var br = before.getBoundingClientRect();
+          if (mwCaretRectValid(br)) {
+            return {
+              left: br.right, right: br.right, top: br.top, bottom: br.bottom,
+              width: 0, height: br.height
+            };
+          }
+        }
+        if (pos < length) {
+          var after = document.createRange();
+          after.setStart(node, pos);
+          after.setEnd(node, pos + 1);
+          var ar = after.getBoundingClientRect();
+          if (mwCaretRectValid(ar)) {
+            return {
+              left: ar.left, right: ar.left, top: ar.top, bottom: ar.bottom,
+              width: 0, height: ar.height
+            };
+          }
+        }
+      } catch (e) { /* 退回父元素定位 */ }
+    }
+    return mwCaretRectFromNode(node.parentElement, 0);
+  }
+
+  function mwImagePromptBlock(node) {
+    var root = document.querySelector(".vditor-ir > .vditor-reset");
+    if (!root || !node) return null;
+    var block = node.nodeType === 1 ? node : node.parentElement;
+    while (block && block.parentElement !== root) block = block.parentElement;
+    return block && block.parentElement === root ? block : null;
+  }
+
   function mwPositionImagePrompt() {
     if (!mwImagePrompt || !mwImagePrompt.element) return;
     var rect = null;
     try {
-      if (mwImagePrompt.range) rect = mwImagePrompt.range.getBoundingClientRect();
+      if (mwImagePrompt.caretNode)
+        rect = mwCaretRectFromNode(mwImagePrompt.caretNode, mwImagePrompt.caretOffset);
     } catch (e) { rect = null; }
-    if (!rect || (!rect.width && !rect.height)) {
-      try {
-        var sel = window.getSelection();
-        if (sel && sel.rangeCount) rect = sel.getRangeAt(0).getBoundingClientRect();
-      } catch (e2) { rect = null; }
+    if (!rect) rect = mwCaretRectFromRange(mwImagePrompt.range);
+    if (!rect && mwImagePrompt.block && mwImagePrompt.block.isConnected) {
+      var blockRect = mwImagePrompt.block.getBoundingClientRect();
+      if (mwCaretRectValid(blockRect))
+        rect = { left: blockRect.left, right: blockRect.left,
+                 top: blockRect.top, bottom: blockRect.top, width: 0, height: 0 };
     }
     if (!rect) return;
-    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+
+    var scroller = document.querySelector(".vditor-content");
+    var view = scroller ? scroller.getBoundingClientRect()
+      : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    if (rect.bottom < view.top || rect.top > view.bottom) {
       mwHideImagePrompt(false);
       return;
     }
-    var left = rect.left + window.scrollX + 2;
-    var top = rect.top + window.scrollY - 2;
-    var maxLeft = window.scrollX + document.documentElement.clientWidth - 240;
-    mwImagePrompt.element.style.left =
-      Math.max(window.scrollX + 6, Math.min(left, maxLeft)) + "px";
-    mwImagePrompt.element.style.top = Math.max(window.scrollY + 4, top) + "px";
+
+    var promptW = mwImagePrompt.element.offsetWidth || 208;
+    var promptH = mwImagePrompt.element.offsetHeight || 26;
+    var minLeft = view.left + window.scrollX + 6;
+    var maxLeft = Math.max(minLeft, view.right + window.scrollX - promptW - 6);
+    var left = Math.max(minLeft, Math.min(rect.left + window.scrollX + 2, maxLeft));
+    var minTop = view.top + window.scrollY + 4;
+    var maxBottom = view.bottom + window.scrollY - 4;
+    var top = rect.top + window.scrollY - 4;
+    if (top + promptH > maxBottom) top = rect.top + window.scrollY - promptH + 2;
+    top = Math.max(minTop, Math.min(top, Math.max(minTop, maxBottom - promptH)));
+    mwImagePrompt.element.style.left = left + "px";
+    mwImagePrompt.element.style.top = top + "px";
   }
 
   function mwCurrentImagePlaceholderPosition() {
@@ -3194,7 +3278,18 @@
     prompt.appendChild(input);
     prompt.appendChild(button);
     document.body.appendChild(prompt);
-    mwImagePrompt = { element: prompt, range: range, line: pos.line, column: pos.column };
+    var caret = sourceCaret(sel);
+    var caretNode = caret ? caret.node : range.startContainer;
+    var caretOffset = caret ? caret.offset : range.startOffset;
+    mwImagePrompt = {
+      element: prompt,
+      range: range,
+      caretNode: caretNode,
+      caretOffset: caretOffset,
+      block: mwImagePromptBlock(caretNode),
+      line: pos.line,
+      column: pos.column
+    };
     mwPositionImagePrompt();
     window.setTimeout(function () {
       if (mwImagePrompt && mwImagePrompt.element === prompt) input.focus();

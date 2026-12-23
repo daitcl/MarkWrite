@@ -1739,6 +1739,7 @@ int runImageUiTest()
     }
     const bool reloadOk = reloadType == QStringLiteral("function")
         && reloadedSrc.contains(QStringLiteral("mw_reload="));
+    const QString markdownAfterPlaceholder = tab.markdown().simplified();
 
     tab.setMode(DocumentTab::ReadMode);
     pump(600);
@@ -1746,13 +1747,72 @@ int runImageUiTest()
     const bool readOk = readJs.endsWith(QStringLiteral("|blocked")) && signalReceived
         && signalSource.contains(QStringLiteral("assets/pic.png"));
 
-    const bool ok = liveOk && movedOk && readOk && placeholderOk && reloadOk;
+    // 长文档滚到底部后输入 ![]()，弹框应贴近光标所在段落，不能偏移到正文左上角。
+    tab.setMode(DocumentTab::LiveMode);
+    pump(500);
+    QString promptAnchorJs;
+    {
+        QString longDoc;
+        for (int i = 1; i <= 80; ++i) {
+            longDoc += QStringLiteral("## 第 %1 节\n\n这里是第 %1 节的正文内容，用于测试长文档滚动定位。\n\n")
+                           .arg(i);
+        }
+        longDoc += QStringLiteral("最后一段。");
+        tab.setMarkdown(longDoc);
+        pump(1200);
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var scroller=document.querySelector('.vditor-content');"
+                "var root=document.querySelector('.vditor-ir .vditor-reset');"
+                "if(!scroller||!root)return 'no-root';"
+                "scroller.scrollTop=scroller.scrollHeight;root.focus();"
+                "var sel=window.getSelection();var range=document.createRange();"
+                "range.selectNodeContents(root);range.collapse(false);"
+                "sel.removeAllRanges();sel.addRange(range);"
+                "var ok=document.execCommand('insertText',false,'![]()');"
+                "return ok?'inserted':'exec-failed';})()"),
+            [&](const QVariant &v) {
+                promptAnchorJs = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        pump(800);
+        QEventLoop layoutLoop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var p=document.getElementById('mw-image-path-prompt');"
+                "var scroller=document.querySelector('.vditor-content');"
+                "var root=document.querySelector('.vditor-ir .vditor-reset');"
+                "if(!p||!scroller||!root)return 'missing';"
+                "var pr=p.getBoundingClientRect(),sr=scroller.getBoundingClientRect();"
+                "var blocks=root.children,last=blocks.length?blocks[blocks.length-1]:null;"
+                "var lr=last?last.getBoundingClientRect():null;"
+                "var inside=pr.top>=sr.top-1&&pr.bottom<=sr.bottom+2;"
+                "var near=!!lr&&pr.top>=lr.top-48&&pr.top<=lr.bottom+4;"
+                "return (inside&&near?'ok':'fail')+'|prompt='+Math.round(pr.left)+','"
+                "+Math.round(pr.top)+'|view='+Math.round(sr.top)+','+Math.round(sr.bottom)"
+                "+'|last='+(lr?Math.round(lr.top)+','+Math.round(lr.bottom):'none');})()"),
+            [&](const QVariant &v) {
+                promptAnchorJs = v.toString();
+                layoutLoop.quit();
+            });
+        QTimer::singleShot(3000, &layoutLoop, &QEventLoop::quit);
+        layoutLoop.exec();
+    }
+    const bool promptAnchorOk = promptAnchorJs.startsWith(QStringLiteral("ok|"));
+
+    const bool ok = liveOk && movedOk && readOk && placeholderOk && reloadOk
+        && promptAnchorOk;
     QTextStream out(stdout);
     out << "IMAGE_UI_TEST live=" << (liveOk ? "ok" : "fail")
         << " mousedownRecord=" << (movedOk ? "ok" : "fail")
         << " read=" << (readOk ? "ok" : "fail")
         << " placeholder=" << (placeholderOk ? "ok" : "fail")
         << " reload=" << (reloadOk ? "ok" : "fail")
+        << " promptAnchor=" << (promptAnchorOk ? "ok" : "fail")
+        << " promptAnchorInfo=" << promptAnchorJs
         << " liveJs=" << liveJs
         << " movedJs=" << movedJs
         << " readJs=" << readJs
@@ -1761,7 +1821,7 @@ int runImageUiTest()
         << " placeholderSnapshot=" << placeholderSnapshot.simplified()
         << " placeholderPath=" << placeholderPath
         << " promptCheck=" << promptCheck
-        << " markdownAfter=" << tab.markdown().simplified()
+        << " markdownAfter=" << markdownAfterPlaceholder
         << " reloadType=" << reloadType
         << " reloadedSrc=" << reloadedSrc
         << " source=" << signalSource
