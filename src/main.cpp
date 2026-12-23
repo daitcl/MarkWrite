@@ -1811,8 +1811,78 @@ int runImageUiTest()
     }
     const bool promptAnchorOk = promptAnchorJs.startsWith(QStringLiteral("ok|"));
 
+    // 点击别处并在正文继续输入后，占位符上的内联输入框不能消失，且仍与应用位置重合。
+    QString promptPersistJs;
+    {
+        QEventLoop editLoop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var p=document.getElementById('mw-image-path-prompt');"
+                "if(!p)return 'no-prompt';"
+                "document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,"
+                "cancelable:true,view:window}));"
+                "var root=document.querySelector('.vditor-ir > .vditor-reset');"
+                "root.focus();var blocks=root.children;"
+                "var target=blocks.length>1?blocks[blocks.length-2]:blocks[0];"
+                "var sel=window.getSelection(),r=document.createRange();"
+                "r.selectNodeContents(target);r.collapse(false);"
+                "sel.removeAllRanges();sel.addRange(r);"
+                "document.execCommand('insertText',false,' 续写');"
+                "return 'edited';})()"),
+            [&](const QVariant &v) {
+                promptPersistJs = v.toString();
+                editLoop.quit();
+            });
+        QTimer::singleShot(3000, &editLoop, &QEventLoop::quit);
+        editLoop.exec();
+        pump(700);
+        {
+            QEventLoop scrollLoop;
+            tab.vditor()->webView()->page()->runJavaScript(
+                QStringLiteral(
+                    "(function(){var s=document.querySelector('.vditor-content');"
+                    "if(s)s.scrollTop=s.scrollHeight;return 'scrolled';})()"),
+                [&](const QVariant &v) {
+                    Q_UNUSED(v);
+                    scrollLoop.quit();
+                });
+            QTimer::singleShot(3000, &scrollLoop, &QEventLoop::quit);
+            scrollLoop.exec();
+            pump(400);
+        }
+        QEventLoop persistLoop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var p=document.getElementById('mw-image-path-prompt');"
+                "var scroller=document.querySelector('.vditor-content');"
+                "var root=document.querySelector('.vditor-ir > .vditor-reset');"
+                "if(!p||!scroller||!root)return 'missing|prompt='+(p?'yes':'no');"
+                "var input=p.querySelector('input'),button=p.querySelector('button');"
+                "var w=root.querySelector('.vditor-ir__node[data-type=\"img\"]');"
+                "var pr=p.getBoundingClientRect(),wr=w?w.getBoundingClientRect():null;"
+                "var sr=scroller.getBoundingClientRect();"
+                "var aligned=!!wr&&Math.abs(pr.left-wr.left)<=2&&Math.abs(pr.top-wr.top)<=2;"
+                "var reserved=!!wr&&wr.width>=pr.width-2&&wr.height>=pr.height-2;"
+                "var visible=pr.top>=sr.top-1&&pr.bottom<=sr.bottom+2;"
+                "var blurred=document.activeElement!==input;"
+                "var ok=input&&button&&aligned&&reserved&&visible&&blurred;"
+                "return (ok?'ok':'fail')+'|prompt='+Math.round(pr.left)+','+Math.round(pr.top)"
+                "+','+Math.round(pr.width)+','+Math.round(pr.height)"
+                "+'|wrap='+(wr?Math.round(wr.left)+','+Math.round(wr.top)+','"
+                "+Math.round(wr.width)+','+Math.round(wr.height):'none')"
+                "+'|aligned='+aligned+'|reserved='+reserved+'|visible='+visible"
+                "+'|blurred='+blurred+'|md='+(vditor.getValue().indexOf('![]()')>=0);})()"),
+            [&](const QVariant &v) {
+                promptPersistJs = v.toString();
+                persistLoop.quit();
+            });
+        QTimer::singleShot(3000, &persistLoop, &QEventLoop::quit);
+        persistLoop.exec();
+    }
+    const bool promptPersistOk = promptPersistJs.startsWith(QStringLiteral("ok|"));
+
     const bool ok = liveOk && movedOk && readOk && placeholderOk && reloadOk
-        && promptAnchorOk;
+        && promptAnchorOk && promptPersistOk;
     QTextStream out(stdout);
     out << "IMAGE_UI_TEST live=" << (liveOk ? "ok" : "fail")
         << " mousedownRecord=" << (movedOk ? "ok" : "fail")
@@ -1821,6 +1891,8 @@ int runImageUiTest()
         << " reload=" << (reloadOk ? "ok" : "fail")
         << " promptAnchor=" << (promptAnchorOk ? "ok" : "fail")
         << " promptAnchorInfo=" << promptAnchorJs
+        << " promptPersist=" << (promptPersistOk ? "ok" : "fail")
+        << " promptPersistInfo=" << promptPersistJs
         << " liveJs=" << liveJs
         << " movedJs=" << movedJs
         << " readJs=" << readJs

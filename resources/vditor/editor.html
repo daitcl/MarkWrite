@@ -3027,12 +3027,26 @@
   var mwImagePromptDismissed = "";
   var mwPromptObserver = null;
 
+  function mwRestoreImagePromptWrapper(state) {
+    if (!state || !state.wrapper) return;
+    try {
+      if (state.wrapperStyle)
+        state.wrapper.setAttribute("style", state.wrapperStyle);
+      else
+        state.wrapper.removeAttribute("style");
+    } catch (e) { /* 忽略已移除的节点 */ }
+    state.wrapper = null;
+    state.wrapperStyle = null;
+  }
+
   function mwHideImagePrompt(restoreRange) {
     var state = mwImagePrompt;
     mwImagePrompt = null;
-    if (state && state.wrapper) {
-      try { state.wrapper.style.visibility = ""; } catch (e) { /* 忽略 */ }
+    if (state && state.checkTimer) {
+      window.clearTimeout(state.checkTimer);
+      state.checkTimer = null;
     }
+    mwRestoreImagePromptWrapper(state);
     if (mwPromptObserver) {
       try { mwPromptObserver.disconnect(); } catch (e) { /* 忽略 */ }
       mwPromptObserver = null;
@@ -3215,33 +3229,71 @@
     };
   }
 
+  function mwImagePromptPlaceholderExists() {
+    if (mwFindEmptyImageWrapper(null)) return true;
+    try {
+      var markdown = vditor ? (vditor.getValue() || "") : "";
+      return markdown.indexOf("![]()") >= 0;
+    } catch (e) { return false; }
+  }
+
+  function mwScheduleImagePromptCheck() {
+    if (!mwImagePrompt || mwImagePrompt.checkTimer) return;
+    mwImagePrompt.checkTimer = window.setTimeout(function () {
+      if (!mwImagePrompt) return;
+      mwImagePrompt.checkTimer = null;
+      if (mwImagePromptInlineRect()) {
+        mwPositionImagePrompt();
+      } else if (!mwImagePromptPlaceholderExists()) {
+        mwHideImagePrompt(false);
+      }
+    }, 100);
+  }
+
   function mwPositionImagePrompt() {
     if (!mwImagePrompt || !mwImagePrompt.element) return;
     var inline = mwImagePromptInlineRect();
-    if (!inline) return;
-    if (mwImagePrompt.wrapper && mwImagePrompt.wrapper !== inline.wrapper) {
-      try { mwImagePrompt.wrapper.style.visibility = ""; } catch (e) { /* 忽略 */ }
-      mwImagePrompt.wrapper = null;
+    if (!inline) {
+      mwScheduleImagePromptCheck();
+      return;
     }
+    if (mwImagePrompt.wrapper && mwImagePrompt.wrapper !== inline.wrapper)
+      mwRestoreImagePromptWrapper(mwImagePrompt);
+    var promptEl = mwImagePrompt.element;
+    var promptW = promptEl.offsetWidth || 214;
+    var promptH = promptEl.offsetHeight || 26;
     if (inline.wrapper) {
-      mwImagePrompt.wrapper = inline.wrapper;
-      inline.wrapper.style.visibility = "hidden";
+      if (mwImagePrompt.wrapper !== inline.wrapper) {
+        mwImagePrompt.wrapper = inline.wrapper;
+        mwImagePrompt.wrapperStyle = inline.wrapper.getAttribute("style") || "";
+      }
+      var wrapper = inline.wrapper;
+      wrapper.style.visibility = "hidden";
+      wrapper.style.display = "inline-block";
+      wrapper.style.width = promptW + "px";
+      wrapper.style.height = promptH + "px";
+      wrapper.style.verticalAlign = "middle";
+      wrapper.style.overflow = "visible";
+      wrapper.style.whiteSpace = "nowrap";
+      var slot = wrapper.getBoundingClientRect();
+      if (slot && (slot.width || slot.height)) {
+        inline.left = slot.left;
+        inline.top = slot.top;
+        inline.height = slot.height;
+      }
     }
     var scroller = document.querySelector(".vditor-content");
     var view = scroller ? scroller.getBoundingClientRect()
       : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
-    var promptW = mwImagePrompt.element.offsetWidth || 204;
-    var promptH = mwImagePrompt.element.offsetHeight || 26;
     var minLeft = view.left + window.scrollX + 6;
     var maxLeft = Math.max(minLeft, view.right + window.scrollX - promptW - 6);
     var left = Math.max(minLeft, Math.min(inline.left + window.scrollX, maxLeft));
     var lineH = inline.height || promptH;
     var top = inline.top + window.scrollY + (lineH - promptH) / 2;
-    var minTop = view.top + window.scrollY + 4;
-    var maxTop = Math.max(minTop, view.bottom + window.scrollY - promptH - 4);
-    top = Math.max(minTop, Math.min(top, maxTop));
-    mwImagePrompt.element.style.left = Math.round(left) + "px";
-    mwImagePrompt.element.style.top = Math.round(top) + "px";
+    // 不把输入框强制夹到可视区域：占位符滚出屏幕时随正文一起滚出，
+    // 滚回来时再由 scroll 事件同步定位，避免悬浮在屏幕底部遮住内容。
+    promptEl.style.left = Math.round(left) + "px";
+    promptEl.style.top = Math.round(top) + "px";
   }
 
   function mwCurrentImagePlaceholderPosition() {
@@ -3276,11 +3328,38 @@
       markdown = sourceMarkdown || "";
     }
     if (!markdown || markdown.indexOf("![]()") < 0) return null;
-    return {
-      line: mwImagePrompt.line,
-      column: mwImagePrompt.column,
-      markdown: markdown
+    var line = mwImagePrompt.line;
+    var column = mwImagePrompt.column;
+    var lines = markdown.split("\n");
+    var atCurrent = function () {
+      if (line < 1 || line > lines.length) return false;
+      var text = lines[line - 1] || "";
+      var end = Math.max(0, Math.min(text.length, column - 1));
+      return end >= 5 && text.slice(end - 5, end) === "![]()";
     };
+    if (!atCurrent()) {
+      // 用户点击别处继续编辑后，占位符的 Markdown 行列可能已变化，按最近的占位符重新定位。
+      var best = null;
+      for (var i = 0; i < lines.length; i++) {
+        var text = lines[i] || "";
+        var from = 0;
+        while (true) {
+          var index = text.indexOf("![]()", from);
+          if (index < 0) break;
+          var candidate = { line: i + 1, column: index + 6 };
+          var distance = Math.abs(candidate.line - line) * 1000
+            + Math.abs(candidate.column - column);
+          if (!best || distance < best.distance) {
+            best = { line: candidate.line, column: candidate.column, distance: distance };
+          }
+          from = index + 5;
+        }
+      }
+      if (!best) return null;
+      line = mwImagePrompt.line = best.line;
+      column = mwImagePrompt.column = best.column;
+    }
+    return { line: line, column: column, markdown: markdown };
   }
 
   function mwSubmitImagePathPrompt() {
@@ -3428,11 +3507,6 @@
     }, 60);
   }
 
-  document.addEventListener("mousedown", function (event) {
-    if (!mwImagePrompt || !mwImagePrompt.element) return;
-    if (event.target && mwImagePrompt.element.contains(event.target)) return;
-    mwHideImagePrompt(false);
-  }, true);
   document.addEventListener("scroll", function () {
     if (mwImagePrompt) mwPositionImagePrompt();
   }, true);
@@ -3461,7 +3535,16 @@
   document.addEventListener("input", function (event) {
     if (mwImagePrompt && mwImagePrompt.element
         && event.target && mwImagePrompt.element.contains(event.target)) return;
-    if (mwImagePrompt) mwHideImagePrompt(false);
+    if (mwImagePrompt) {
+      // 点击别处继续编辑时保留图片路径输入框，只重新定位；占位符被删除时再收起。
+      mwImagePromptDismissed = "";
+      window.setTimeout(function () {
+        if (!mwImagePrompt) return;
+        if (mwImagePromptInlineRect()) mwPositionImagePrompt();
+        else mwScheduleImagePromptCheck();
+      }, 0);
+      return;
+    }
     mwImagePromptDismissed = "";
     var data = event && event.data != null ? String(event.data) : "";
     if (!data && (!event || event.inputType !== "insertFromPaste")) return;
