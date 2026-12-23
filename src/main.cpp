@@ -1784,16 +1784,24 @@ int runImageUiTest()
             QStringLiteral(
                 "(function(){var p=document.getElementById('mw-image-path-prompt');"
                 "var scroller=document.querySelector('.vditor-content');"
-                "var root=document.querySelector('.vditor-ir .vditor-reset');"
+                "var root=document.querySelector('.vditor-ir > .vditor-reset');"
                 "if(!p||!scroller||!root)return 'missing';"
                 "var pr=p.getBoundingClientRect(),sr=scroller.getBoundingClientRect();"
                 "var blocks=root.children,last=blocks.length?blocks[blocks.length-1]:null;"
                 "var lr=last?last.getBoundingClientRect():null;"
+                "var w=root.querySelector('.vditor-ir__node[data-type=\"img\"]');"
+                "var wr=w?w.getBoundingClientRect():null;"
                 "var inside=pr.top>=sr.top-1&&pr.bottom<=sr.bottom+2;"
-                "var near=!!lr&&pr.top>=lr.top-48&&pr.top<=lr.bottom+4;"
-                "return (inside&&near?'ok':'fail')+'|prompt='+Math.round(pr.left)+','"
-                "+Math.round(pr.top)+'|view='+Math.round(sr.top)+','+Math.round(sr.bottom)"
-                "+'|last='+(lr?Math.round(lr.top)+','+Math.round(lr.bottom):'none');})()"),
+                "var near=!!lr&&pr.top>=lr.top-20&&pr.bottom<=lr.bottom+8;"
+                "var inline=!!wr&&Math.abs(pr.left-wr.left)<=2;"
+                "var labels=p.textContent.indexOf('![](')>=0&&p.textContent.indexOf(')')>=0;"
+                "var hidden=!!w&&getComputedStyle(w).visibility==='hidden';"
+                "return (inside&&near&&inline&&labels&&hidden?'ok':'fail')"
+                "+'|prompt='+Math.round(pr.left)+','+Math.round(pr.top)+','+Math.round(pr.width)+','+Math.round(pr.height)"
+                "+'|wrap='+(wr?Math.round(wr.left)+','+Math.round(wr.top)+','+Math.round(wr.width)+','+Math.round(wr.height):'none')"
+                "+'|last='+(lr?Math.round(lr.top)+','+Math.round(lr.bottom):'none')"
+                "+'|view='+Math.round(sr.top)+','+Math.round(sr.bottom)"
+                "+'|labels='+labels+'|hidden='+hidden;})()"),
             [&](const QVariant &v) {
                 promptAnchorJs = v.toString();
                 layoutLoop.quit();
