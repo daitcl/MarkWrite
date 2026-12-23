@@ -50,10 +50,16 @@ public:
                      Callback callback);
     void uploadFile(const QString &filePath, const QString &documentPath,
                     Callback callback);
+    // 仅保存到本地图片文件夹（不走图床），folderOverride 非空时覆盖偏好设置里的目录。
+    void saveLocalFile(const QString &filePath, const QString &documentPath,
+                       const QString &folderOverride, Callback callback);
     // 仅上传到图床并返回远程 URL，不复制到本地 assets；未配置图床或上传失败时直接返回错误。
     void uploadToCloud(const QString &filePath, const QString &documentPath,
                        Callback callback);
     bool canUploadToCloud() const;
+    // 计算某个绝对路径在 Markdown 里应写成的目标（遵守相对路径/./转义设置）。
+    QString markdownTargetForLocalPath(const QString &absolutePath,
+                                       const QString &documentPath) const;
 
     // 供设置界面 / 自动探测使用。
     static QString detectPicGoCli(const QString &preferredPath = QString());
@@ -66,10 +72,12 @@ private:
     Backend resolveBackend() const;
     void processFile(const QString &filePath, const QString &documentPath,
                      bool temporary, const QString &preferredName,
-                     bool requireRemote, Callback callback);
+                     bool requireRemote, Callback callback,
+                     bool forceLocal = false, const QString &folderOverride = QString());
     void saveLocal(const QString &filePath, const QString &documentPath,
                    bool temporary, const QString &preferredName,
-                   bool requireRemote, const QString &warning, Callback callback);
+                   bool requireRemote, const QString &warning, Callback callback,
+                   const QString &folderOverride = QString());
     void uploadWithCli(const QString &filePath, const QString &documentPath,
                        bool temporary, const QString &preferredName,
                        bool requireRemote, Callback callback);
@@ -77,7 +85,8 @@ private:
                        bool temporary, const QString &preferredName,
                        bool requireRemote, Callback callback, int attempt = 0);
 
-    QString localFolderFor(const QString &documentPath) const;
+    QString localFolderFor(const QString &documentPath,
+                           const QString &folderOverride = QString()) const;
     QString markdownTargetFor(const QString &absolutePath,
                               const QString &documentPath) const;
     static QString sanitizeFileName(const QString &name);

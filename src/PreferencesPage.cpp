@@ -1100,6 +1100,17 @@ void PreferencesPage::setImageSettings(const QString &mode, const QString &local
     m_loading = old;
 }
 
+void PreferencesPage::selectImagePage()
+{
+    if (m_search && !m_search->text().isEmpty())
+        m_search->clear();
+    const int index = 2; // 文件、编辑器、图像…
+    if (index < m_navButtons.size()) {
+        m_navButtons.at(index)->setChecked(true);
+        m_pages->setCurrentIndex(index);
+    }
+}
+
 void PreferencesPage::setImageSyntaxSettings(bool preferRelative, bool addDotSlash,
                                              bool escapeUrl)
 {

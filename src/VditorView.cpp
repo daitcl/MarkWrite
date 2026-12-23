@@ -133,6 +133,11 @@ void VditorBridge::onImageContextMenu(const QString &source)
     emit imageContextMenuRequested(source);
 }
 
+void VditorBridge::onImagePlaceholderCandidate(int line, int column, const QString &markdown)
+{
+    emit imagePlaceholderCandidate(qMax(1, line), qMax(1, column), markdown);
+}
+
 VditorView::VditorView(QWidget *parent)
     : QWidget(parent)
 {
@@ -195,6 +200,8 @@ VditorView::VditorView(QWidget *parent)
     connect(m_bridge, &VditorBridge::imagePasted, this, &VditorView::imagePasted);
     connect(m_bridge, &VditorBridge::imageContextMenuRequested,
             this, &VditorView::imageContextMenuRequested);
+    connect(m_bridge, &VditorBridge::imagePlaceholderCandidate,
+            this, &VditorView::imagePlaceholderCandidate);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -507,6 +514,12 @@ void VditorView::scrollToTop()
 {
     if (m_ready)
         m_view->page()->runJavaScript(QStringLiteral("window.scrollToTop();"));
+}
+
+void VditorView::reloadImages()
+{
+    if (m_ready)
+        emit m_bridge->reloadImagesRequested();
 }
 
 void VditorView::sendTheme()

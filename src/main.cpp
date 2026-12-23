@@ -514,6 +514,10 @@ int runFeatureTests()
         const QString assetA = QDir::cleanPath(temp.filePath(QStringLiteral("assets/a.png")));
         const QString assetB = QDir::cleanPath(temp.filePath(QStringLiteral("assets/b c.png")));
         const QString assetEncoded = QDir::cleanPath(temp.filePath(QStringLiteral("assets/a b.png")));
+        QDir(temp.path()).mkpath(QStringLiteral("assets"));
+        QFile assetFile(assetA);
+        if (assetFile.open(QIODevice::WriteOnly))
+            assetFile.close();
         const QString imageMarkdown = QStringLiteral(
             "![a](assets/a.png \"title\")\n"
             "`![inline](assets/inline.png)`\n"
@@ -538,6 +542,50 @@ int runFeatureTests()
             check(refs.at(4).isLocal && refs.at(4).localPath == assetEncoded,
                   "percent-encoded image resolved");
         }
+        if (refs.size() == 5) {
+            check(refs.at(0).alt == QStringLiteral("a")
+                      && refs.at(0).fullEnd > refs.at(0).end,
+                  "image alt and full span parsed");
+            check(refs.at(2).isHtml && refs.at(2).alt == QStringLiteral("html"),
+                  "html image alt parsed");
+        }
+        const QString singleImage = QStringLiteral("![alt](assets/a.png)\n");
+        const QString htmlImage = convertImageSyntax(
+            singleImage, docPath, QStringLiteral("assets/a.png"), true);
+        check(htmlImage == QStringLiteral("<img src=\"assets/a.png\" alt=\"alt\" />\n"),
+              "convert markdown image to html");
+        const QString zoomedImage = setImageZoom(
+            singleImage, docPath, QStringLiteral("assets/a.png"), 50);
+        check(zoomedImage.contains(QStringLiteral("style=\"zoom:50%;\""))
+                  && zoomedImage.contains(QStringLiteral("alt=\"alt\"")),
+              "image zoom adds html style");
+        const QString zoomedBack = setImageZoom(
+            zoomedImage, docPath, QStringLiteral("assets/a.png"), 100);
+        check(!zoomedBack.contains(QStringLiteral("zoom:"))
+                  && zoomedBack.contains(QStringLiteral("<img")),
+              "image zoom 100 removes zoom style");
+        const QString backToMarkdown = convertImageSyntax(
+            zoomedImage, docPath, QStringLiteral("assets/a.png"), false);
+        check(backToMarkdown == QStringLiteral("![alt](assets/a.png)\n"),
+              "convert html image back to markdown");
+        const QString removedImage = removeImageReferences(
+            singleImage, docPath, QStringLiteral("assets/a.png"));
+        check(removedImage.trimmed().isEmpty(), "remove image reference");
+        int placeholderColumn = 0;
+        const QString placeholderLine = QStringLiteral("abc\nfoo ![]() tail");
+        const QString placeholderReplaced = replaceEmptyImagePlaceholder(
+            placeholderLine, 2, 10, QStringLiteral("![pic](a.png)"), &placeholderColumn);
+        check(placeholderReplaced == QStringLiteral("abc\nfoo ![pic](a.png) tail")
+                  && placeholderColumn == 18,
+              "replace empty image placeholder and place caret after image");
+        const QString htmlWithZoom = QStringLiteral(
+            "<img src=\"./assets/a.png\" alt=\"html\" width=\"120\" style=\"zoom:75%;\" />");
+        check(setImageZoom(htmlWithZoom, docPath, QStringLiteral("assets/a.png"), 50)
+                  .contains(QStringLiteral("zoom:50%")),
+              "html image zoom updates style");
+        check(setImageZoom(htmlWithZoom, docPath, QStringLiteral("assets/a.png"), 50)
+                  .contains(QStringLiteral("width=\"120\"")),
+              "html image zoom preserves other attributes");
         const QString updated = replaceLocalImagePath(
             imageMarkdown, docPath, assetA, QStringLiteral("https://img.example.com/a.png"));
         check(updated.contains(
@@ -556,6 +604,9 @@ int runFeatureTests()
               "replace keeps other local image");
         check(resolveLocalImagePath(QStringLiteral("assets/a.png"), docPath) == assetA,
               "resolve local image path");
+        check(resolveLocalImagePath(QStringLiteral("assets/a.png?mw_reload=123"), docPath)
+                  == assetA,
+              "resolve cache-busted local image path");
         check(resolveLocalImagePath(QStringLiteral("https://example.com/a.png"), docPath).isEmpty(),
               "remote target is not local");
 
@@ -584,6 +635,23 @@ int runFeatureTests()
               "strict cloud upload reports error without backend");
         check(!QFileInfo::exists(temp.filePath(QStringLiteral("upload-src/assets/local.png"))),
               "strict cloud upload does not copy to assets");
+
+        bool localSaveFinished = false;
+        QString localSaveTarget;
+        QString localSavePath;
+        uploader.saveLocalFile(
+            localImage, docPath, QStringLiteral("pics"),
+            [&](const ImageUploader::Result &result) {
+                localSaveFinished = true;
+                localSaveTarget = result.target;
+                localSavePath = result.localPath;
+            });
+        check(localSaveFinished && localSaveTarget == QStringLiteral("pics/local.png")
+                  && localSavePath == temp.filePath(QStringLiteral("pics/local.png")),
+              "forced local save uses folder override");
+        check(uploader.markdownTargetForLocalPath(localImage, docPath)
+                  == QStringLiteral("upload-src/local.png"),
+              "local markdown target helper");
     }
     {
         DocumentTab imageTab;
@@ -1546,20 +1614,90 @@ int runImageUiTest()
     const bool movedOk = movedJs.endsWith(QStringLiteral("|blocked")) && signalReceived
         && signalSource.contains(QStringLiteral("assets/pic.png"));
 
+    bool placeholderSignal = false;
+    int placeholderLine = 0;
+    int placeholderColumn = 0;
+    QString placeholderSnapshot;
+    QObject::connect(tab.vditor(), &VditorView::imagePlaceholderCandidate, &tab,
+                     [&](int line, int column, const QString &markdown) {
+                         placeholderSignal = true;
+                         placeholderLine = line;
+                         placeholderColumn = column;
+                         placeholderSnapshot = markdown;
+                     });
+    QString typedResult;
+    {
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral(
+                "(function(){var root=document.querySelector('.vditor-ir .vditor-reset');"
+                "if(!root)return 'no-root';root.focus();var sel=window.getSelection();"
+                "var range=document.createRange();range.selectNodeContents(root);"
+                "range.collapse(false);sel.removeAllRanges();sel.addRange(range);"
+                "var ok=document.execCommand('insertText',false,'![]()');"
+                "return ok?'inserted':'exec-failed';})()"),
+            [&](const QVariant &v) {
+                typedResult = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    pump(800);
+    const bool placeholderOk = placeholderSignal && placeholderColumn > 0
+        && placeholderSnapshot.contains(QStringLiteral("![]()"));
+
+    QString reloadType;
+    {
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral("typeof window.mwReloadImages"),
+            [&](const QVariant &v) {
+                reloadType = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    tab.vditor()->reloadImages();
+    pump(400);
+    QString reloadedSrc;
+    {
+        QEventLoop loop;
+        tab.vditor()->webView()->page()->runJavaScript(
+            QStringLiteral("(function(){var img=document.querySelector('.vditor-reset img');"
+                           "return img?(img.getAttribute('src')||''):'noimg';})()"),
+            [&](const QVariant &v) {
+                reloadedSrc = v.toString();
+                loop.quit();
+            });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    const bool reloadOk = reloadType == QStringLiteral("function")
+        && reloadedSrc.contains(QStringLiteral("mw_reload="));
+
     tab.setMode(DocumentTab::ReadMode);
     pump(600);
     const QString readJs = dispatchContextMenu();
     const bool readOk = readJs.endsWith(QStringLiteral("|blocked")) && signalReceived
         && signalSource.contains(QStringLiteral("assets/pic.png"));
 
-    const bool ok = liveOk && movedOk && readOk;
+    const bool ok = liveOk && movedOk && readOk && placeholderOk && reloadOk;
     QTextStream out(stdout);
     out << "IMAGE_UI_TEST live=" << (liveOk ? "ok" : "fail")
         << " mousedownRecord=" << (movedOk ? "ok" : "fail")
         << " read=" << (readOk ? "ok" : "fail")
+        << " placeholder=" << (placeholderOk ? "ok" : "fail")
+        << " reload=" << (reloadOk ? "ok" : "fail")
         << " liveJs=" << liveJs
         << " movedJs=" << movedJs
         << " readJs=" << readJs
+        << " typed=" << typedResult
+        << " placeholderPos=" << placeholderLine << ":" << placeholderColumn
+        << " placeholderSnapshot=" << placeholderSnapshot.simplified()
+        << " reloadType=" << reloadType
+        << " reloadedSrc=" << reloadedSrc
         << " source=" << signalSource
         << " failures=" << (ok ? 0 : 1) << Qt::endl;
     return ok ? 0 : 1;

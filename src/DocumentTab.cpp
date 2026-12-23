@@ -253,14 +253,17 @@ void DocumentTab::setMarkdown(const QString &text, const QString &path)
     emitDocumentMetrics();
 }
 
-void DocumentTab::replaceMarkdown(const QString &text)
+void DocumentTab::replaceMarkdown(const QString &text, int caretLine, int caretColumn)
 {
     if (text == markdown())
         return;
 
     int line = 1;
     int column = 1;
-    if (m_mode == LiveMode || m_mode == ReadMode) {
+    if (caretLine > 0 && caretColumn > 0) {
+        line = caretLine;
+        column = caretColumn;
+    } else if (m_mode == LiveMode || m_mode == ReadMode) {
         line = qMax(1, m_vditorCursorLine);
         column = qMax(1, m_vditorCursorColumn);
     } else {
@@ -314,6 +317,20 @@ void DocumentTab::replaceMarkdown(const QString &text)
         const QTextCursor actual = m_editor->textCursor();
         emit cursorPositionChanged(actual.blockNumber() + 1, actual.positionInBlock() + 1);
     }
+}
+
+int DocumentTab::cursorLine() const
+{
+    if (m_mode == LiveMode || m_mode == ReadMode)
+        return qMax(1, m_vditorCursorLine);
+    return m_editor->textCursor().blockNumber() + 1;
+}
+
+int DocumentTab::cursorColumn() const
+{
+    if (m_mode == LiveMode || m_mode == ReadMode)
+        return qMax(1, m_vditorCursorColumn);
+    return m_editor->textCursor().positionInBlock() + 1;
 }
 
 void DocumentTab::setModified(bool modified)

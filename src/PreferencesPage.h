@@ -50,6 +50,7 @@ public:
     void setImageSyntaxSettings(bool preferRelative, bool addDotSlash, bool escapeUrl);
     void setCloudSettings(bool enabled, const QString &url, const QString &username,
                           const QString &password);
+    void selectImagePage();
 
     QString fontFamily() const;
     int fontSize() const;

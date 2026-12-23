@@ -249,6 +249,29 @@ void ImageUploader::uploadFile(const QString &filePath, const QString &documentP
                 false, std::move(callback));
 }
 
+void ImageUploader::saveLocalFile(const QString &filePath, const QString &documentPath,
+                                  const QString &folderOverride, Callback callback)
+{
+    const QFileInfo info(filePath);
+    if (!info.exists() || !info.isFile()) {
+        Result result;
+        result.error = QStringLiteral("图片文件不存在：%1").arg(filePath);
+        if (callback)
+            callback(result);
+        return;
+    }
+    processFile(info.absoluteFilePath(), documentPath, false, info.fileName(),
+                false, std::move(callback), true, folderOverride);
+}
+
+QString ImageUploader::markdownTargetForLocalPath(const QString &absolutePath,
+                                                  const QString &documentPath) const
+{
+    if (absolutePath.trimmed().isEmpty())
+        return QString();
+    return markdownTargetFor(QFileInfo(absolutePath).absoluteFilePath(), documentPath);
+}
+
 void ImageUploader::uploadToCloud(const QString &filePath, const QString &documentPath,
                                   Callback callback)
 {
@@ -271,9 +294,10 @@ bool ImageUploader::canUploadToCloud() const
 
 void ImageUploader::processFile(const QString &filePath, const QString &documentPath,
                                 bool temporary, const QString &preferredName,
-                                bool requireRemote, Callback callback)
+                                bool requireRemote, Callback callback,
+                                bool forceLocal, const QString &folderOverride)
 {
-    const Backend backend = resolveBackend();
+    const Backend backend = forceLocal ? Backend::Local : resolveBackend();
     if (backend == Backend::PicGoCli) {
         uploadWithCli(filePath, documentPath, temporary, preferredName,
                       requireRemote, std::move(callback));
@@ -295,15 +319,18 @@ void ImageUploader::processFile(const QString &filePath, const QString &document
         return;
     }
     saveLocal(filePath, documentPath, temporary, preferredName, false, QString(),
-              std::move(callback));
+              std::move(callback), folderOverride);
 }
 
-QString ImageUploader::localFolderFor(const QString &documentPath) const
+QString ImageUploader::localFolderFor(const QString &documentPath,
+                                      const QString &folderOverride) const
 {
     const QString baseDir = documentPath.trimmed().isEmpty()
         ? QDir::currentPath()
         : QFileInfo(documentPath).absolutePath();
-    QString configured = m_settings.localFolder.trimmed();
+    QString configured = folderOverride.trimmed();
+    if (configured.isEmpty())
+        configured = m_settings.localFolder.trimmed();
     if (configured.isEmpty())
         configured = QStringLiteral("assets");
     if (configured == QStringLiteral("~"))
@@ -402,7 +429,8 @@ QString ImageUploader::markdownTargetFor(const QString &absolutePath,
 
 void ImageUploader::saveLocal(const QString &filePath, const QString &documentPath,
                               bool temporary, const QString &preferredName,
-                              bool requireRemote, const QString &warning, Callback callback)
+                              bool requireRemote, const QString &warning, Callback callback,
+                              const QString &folderOverride)
 {
     Result result;
     if (requireRemote) {
@@ -415,7 +443,7 @@ void ImageUploader::saveLocal(const QString &filePath, const QString &documentPa
             callback(result);
         return;
     }
-    const QString folder = localFolderFor(documentPath);
+    const QString folder = localFolderFor(documentPath, folderOverride);
     if (!QDir(folder).exists()) {
         result.error = QStringLiteral("无法创建本地图片文件夹：%1").arg(folder);
         if (temporary)

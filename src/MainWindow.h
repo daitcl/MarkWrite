@@ -6,10 +6,14 @@
 #include <QMainWindow>
 #include <QStringList>
 
+#include <functional>
+
 class DocumentTab;
 class MarkdownEditor;
 class ImageUploader;
+struct ImageReference;
 class QImage;
+class QAction;
 class FindBar;
 class QTabWidget;
 class QTreeWidget;
@@ -114,8 +118,34 @@ private:
     void closePreferences();
     void applyPreferencesFromPage(bool persist);
     void insertImageFile(const QString &path);
-    void insertClipboardImage(const QImage &image, DocumentTab *tab);
+    void insertLocalImageFile(const QString &path);
+    void prepareLocalImageTarget(const QString &path, DocumentTab *tab,
+                                 std::function<void(const QString &target, const QString &localPath)> callback);
     void insertImageMarkdown(const QString &target, const QString &alt, DocumentTab *tab);
+    void onImagePlaceholderCandidate(DocumentTab *tab, int line, int column,
+                                     const QString &markdown);
+    void insertLocalImageAtPlaceholder(DocumentTab *tab, int line, int column,
+                                       const QString &path, const QString &markdown);
+    void replacePlaceholderWithImage(DocumentTab *tab, int line, int column,
+                                     const QString &target, const QString &alt,
+                                     const QString &localPath, const QString &markdown);
+    void populateImageMenu(QMenu *menu);
+    QString imageSourceForAction(DocumentTab *tab) const;
+    QString resolvedPathForImage(const ImageReference &ref, const QString &documentPath) const;
+    void setImageInsertPolicy(const QString &policy);
+    void syncImageInsertPolicyActions();
+    void openImageLocation(const QString &source);
+    void copyImageFile(const QString &source);
+    void copyImageTo(const QString &source);
+    void moveImageTo(const QString &source);
+    void deleteImageFile(const QString &source);
+    void applyImageZoom(const QString &source, int percent);
+    void applyImageSyntaxConversion(const QString &source, bool toHtml);
+    void copyAllImages();
+    void moveAllImages();
+    void setImageRootFolder();
+    void showImagePreferences();
+    void insertClipboardImage(const QImage &image, DocumentTab *tab);
     void uploadAllLocalImages();
     void uploadNextLocalImage(DocumentTab *tab, const QStringList &paths, int index,
                               int succeeded, int failed, const QString &firstError);
@@ -212,6 +242,13 @@ private:
     bool m_imageAddDotSlash = false;
     bool m_imageEscapeUrl = false;
     bool m_imageUploadBusy = false;
+    QString m_imageInsertPolicy = QStringLiteral("folder");
+    QString m_imageRootFolder;
+    QAction *m_imageInsertCopyAction = nullptr;
+    QAction *m_imageInsertOriginalAction = nullptr;
+    QMenu *m_imageMenu = nullptr;
+    QString m_actionImageSource;
+    bool m_imagePlaceholderDialogOpen = false;
 };
 
 #endif // MAINWINDOW_H

@@ -951,7 +951,7 @@
       if (!src || /^javascript:/i.test(src)) continue;
       var img = document.createElement("img");
       img.setAttribute("src", src);
-      ["alt", "title", "width", "height"].forEach(function (name) {
+      ["alt", "title", "width", "height", "style"].forEach(function (name) {
         var value = source.getAttribute(name);
         if (value) img.setAttribute(name, value);
       });
@@ -964,6 +964,25 @@
       node.classList.add("mw-inline-html-image-node");
     }
   }
+
+  /* 重新加载全部图片：给本地/远程图片地址追加缓存破坏参数，不改 Markdown 源。 */
+  function mwReloadImages() {
+    var imgs = document.querySelectorAll(".vditor-ir .vditor-reset img, .vditor-preview img");
+    var stamp = Date.now();
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      var attr = img.getAttribute("src") || "";
+      if (!attr || /^data:/i.test(attr)) continue;
+      var base = attr.replace(/([?&])mw_reload=\d+(&|$)/, function (m, sep, tail) {
+        return tail ? sep : "";
+      });
+      if (/[?&]$/.test(base)) base = base.slice(0, -1);
+      img.setAttribute("src", base + (base.indexOf("?") >= 0 ? "&" : "?")
+        + "mw_reload=" + stamp);
+    }
+    renderInlineHtmlImages();
+  }
+  window.mwReloadImages = mwReloadImages;
 
   /* ===== Fuwari 风格扩展指令（::github / :::note 等） =====
      ::github{repo="owner/repo"} 渲染为 GitHub 仓库卡片；
@@ -3003,6 +3022,29 @@
   setInterval(renderInlineHtmlImages, 250);
   setInterval(renderDirectives, 250);
 
+  function mwNotifyImagePlaceholderCandidate() {
+    if (!vditor || !bridge || !bridge.onImagePlaceholderCandidate) return;
+    var markdown = "";
+    try {
+      markdown = vditor.getValue() || "";
+    } catch (e) {
+      markdown = sourceMarkdown || "";
+    }
+    if (!markdown || markdown.indexOf("![]()") < 0) return;
+    var position = sourceCaretPosition();
+    if (!position) return;
+    bridge.onImagePlaceholderCandidate(position.line, position.column, markdown);
+  }
+
+  // 输入 ![]() 时通知 Qt 侧弹出选图对话框。只在刚输入右括号或粘贴包含
+  // 占位符的文本时检查，避免每次按键都序列化整篇文档。
+  document.addEventListener("input", function (event) {
+    var data = event && event.data != null ? String(event.data) : "";
+    if (!data) return;
+    if (data !== ")" && data.indexOf("![]()") < 0) return;
+    window.setTimeout(mwNotifyImagePlaceholderCandidate, 0);
+  }, true);
+
   // Vditor 默认把粘贴的图片转成 data:image/png;base64 直接写进正文，
   // Typora 不会把图片二进制塞进 Markdown。这里在捕获阶段拦下图片粘贴，
   // 交回 Qt：配置了图床就上传，否则落盘，再把 Markdown 链接插进来。
@@ -3529,6 +3571,9 @@
     });
     bridge.baseDirectoryChanged.connect(function (directory) {
       setBaseDirectory(directory);
+    });
+    bridge.reloadImagesRequested.connect(function () {
+      mwReloadImages();
     });
     initVditor();
   });

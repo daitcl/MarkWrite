@@ -31,6 +31,7 @@ public slots:
     void onCursorPosition(int line, int column);
     void onImagePasted(const QString &base64);
     void onImageContextMenu(const QString &source);
+    void onImagePlaceholderCandidate(int line, int column, const QString &markdown);
 
 signals:
     void ready();
@@ -39,6 +40,7 @@ signals:
     void cursorPositionChanged(int line, int column);
     void imagePasted(const QImage &image);
     void imageContextMenuRequested(const QString &source);
+    void imagePlaceholderCandidate(int line, int column, const QString &markdown);
 
     // C++ -> JS
     void markdownSet(const QString &markdown);
@@ -49,6 +51,7 @@ signals:
     void focusRequested();
     void insertRequested(const QString &text);
     void baseDirectoryChanged(const QString &directory);
+    void reloadImagesRequested();
 };
 
 class VditorView : public QWidget
@@ -86,6 +89,7 @@ public:
     void setHeadingLevel(int level);
     void focusEditor();
     void scrollToTop();
+    void reloadImages();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -97,6 +101,7 @@ signals:
     void cursorPositionChanged(int line, int column);
     void imagePasted(const QImage &image);
     void imageContextMenuRequested(const QString &source);
+    void imagePlaceholderCandidate(int line, int column, const QString &markdown);
     void zoomChanged(int percent);
 
 private:

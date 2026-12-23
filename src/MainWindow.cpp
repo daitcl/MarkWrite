@@ -164,6 +164,73 @@ MdniceOptions mdniceOptionsFromSettings()
     return options;
 }
 
+const char *kImageFileFilter = "图片 (*.png *.jpg *.jpeg *.gif *.svg *.webp *.bmp)";
+
+QString makeImageMarkdown(const QString &target, const QString &alt)
+{
+    QString escapedAlt = alt;
+    escapedAlt.replace(QStringLiteral("["), QStringLiteral("\\["));
+    escapedAlt.replace(QStringLiteral("]"), QStringLiteral("\\]"));
+    return QStringLiteral("![%1](%2)").arg(escapedAlt, target);
+}
+
+int lineColumnToOffset(const QString &text, int line, int column)
+{
+    const int targetLine = qMax(1, line);
+    int currentLine = 1;
+    int start = 0;
+    while (currentLine < targetLine) {
+        const int newline = text.indexOf(QLatin1Char('\n'), start);
+        if (newline < 0)
+            return text.size();
+        start = newline + 1;
+        ++currentLine;
+    }
+    int end = text.indexOf(QLatin1Char('\n'), start);
+    if (end < 0)
+        end = text.size();
+    if (end > start && text.at(end - 1) == QLatin1Char('\r'))
+        --end;
+    return start + qBound(0, column - 1, end - start);
+}
+
+QString uniqueDestinationPath(const QString &folder, const QString &fileName,
+                              const QString &sourcePath)
+{
+    const QFileInfo info(fileName);
+    const QString suffix = info.suffix();
+    const QString base = suffix.isEmpty()
+        ? fileName
+        : fileName.left(fileName.size() - suffix.size() - 1);
+    QString candidate = QDir(folder).filePath(fileName);
+    int index = 1;
+    while (QFileInfo::exists(candidate)) {
+        if (!sourcePath.isEmpty() && sameFilePath(candidate, sourcePath))
+            return candidate;
+        const QString numbered = suffix.isEmpty()
+            ? QStringLiteral("%1-%2").arg(base).arg(index)
+            : QStringLiteral("%1-%2.%3").arg(base).arg(index).arg(suffix);
+        candidate = QDir(folder).filePath(numbered);
+        ++index;
+    }
+    return candidate;
+}
+
+bool moveLocalFile(const QString &source, const QString &destination, QString *error)
+{
+    if (sameFilePath(source, destination))
+        return true;
+    if (!QFileInfo::exists(destination))
+        QDir().mkpath(QFileInfo(destination).absolutePath());
+    if (QFile::rename(source, destination))
+        return true;
+    if (QFile::copy(source, destination) && QFile::remove(source))
+        return true;
+    if (error)
+        *error = QStringLiteral("无法移动文件到：%1").arg(destination);
+    return false;
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
@@ -414,7 +481,6 @@ MainWindow::MainWindow(QWidget *parent)
     QAction *linkAct = new QAction(QStringLiteral("超链接"), this);
     linkAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+K")));
     QAction *imageAct = new QAction(QStringLiteral("插入图片…"), this);
-    imageAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
     QAction *uploadAllImagesAct = new QAction(QStringLiteral("上传所有本地图片"), this);
 
     m_liveAction = new QAction(QStringLiteral("实时渲染"), this);
@@ -546,8 +612,8 @@ MainWindow::MainWindow(QWidget *parent)
     formatMenu->addSeparator();
     formatMenu->addAction(linkAct);
     QMenu *imageMenu = formatMenu->addMenu(QStringLiteral("图片"));
-    imageMenu->addAction(imageAct);
-    imageMenu->addAction(uploadAllImagesAct);
+    m_imageMenu = imageMenu;
+    populateImageMenu(imageMenu);
     formatMenu->addAction(commentAct);
 
     // ---- 发布（mdnice 风格）----
@@ -756,6 +822,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     loadSettings();
     applyImageSettings();
+    syncImageInsertPolicyActions();
     applyTheme();
     applyEditorPreferences();
     statusBar()->setVisible(m_showStatusBar);
@@ -859,6 +926,11 @@ DocumentTab *MainWindow::createTab(const QString &path)
     // LiveMode 的 Vditor 和源码模式的 QPlainTextEdit 都走同一个图片服务。
     connect(tab->vditor(), &VditorView::imagePasted, this,
             [this, tab](const QImage &image) { insertClipboardImage(image, tab); });
+    connect(tab->vditor(), &VditorView::imagePlaceholderCandidate, this,
+            [this, tab](int line, int column, const QString &markdown) {
+                if (tab == currentTab())
+                    onImagePlaceholderCandidate(tab, line, column, markdown);
+            });
     connect(tab, &DocumentTab::imageContextMenuRequested, this,
             [this, tab](const QString &source) { showImageContextMenu(tab, source); });
     connect(tab->editor(), &MarkdownEditor::imagePasted, this,
@@ -1778,6 +1850,244 @@ void MainWindow::applyImageSettings()
     m_imageService->setSettings(settings);
 }
 
+void MainWindow::populateImageMenu(QMenu *menu)
+{
+    if (!menu)
+        return;
+    menu->clear();
+
+    QAction *insertAct = menu->addAction(QStringLiteral("插入图片…"));
+    insertAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+    connect(insertAct, &QAction::triggered, this, [this]() {
+        const QString path = QFileDialog::getOpenFileName(
+            this, QStringLiteral("插入图片"),
+            currentTab() ? QFileInfo(currentTab()->filePath()).absolutePath() : QString(),
+            QString::fromLatin1(kImageFileFilter));
+        if (!path.isEmpty())
+            insertImageFile(path);
+    });
+
+    QAction *insertLocalAct = menu->addAction(QStringLiteral("插入本地图片…"));
+    connect(insertLocalAct, &QAction::triggered, this, [this]() {
+        const QString path = QFileDialog::getOpenFileName(
+            this, QStringLiteral("插入本地图片"),
+            currentTab() ? QFileInfo(currentTab()->filePath()).absolutePath() : QString(),
+            QString::fromLatin1(kImageFileFilter));
+        if (!path.isEmpty())
+            insertLocalImageFile(path);
+    });
+    menu->addSeparator();
+
+    QAction *openLocationAct = menu->addAction(QStringLiteral("打开图片位置…"));
+    connect(openLocationAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            openImageLocation(source);
+    });
+
+    QAction *copyImageAct = menu->addAction(QStringLiteral("拷贝图片"));
+    connect(copyImageAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            copyImageFile(source);
+    });
+
+    QMenu *zoomMenu = menu->addMenu(QStringLiteral("缩放图片"));
+    for (int percent : {25, 50, 75, 100, 125, 150, 175, 200}) {
+        QAction *zoomAct = zoomMenu->addAction(QStringLiteral("%1%").arg(percent));
+        connect(zoomAct, &QAction::triggered, this, [this, percent]() {
+            DocumentTab *tab = currentTab();
+            const QString source = imageSourceForAction(tab);
+            if (!source.isEmpty())
+                applyImageZoom(source, percent);
+        });
+    }
+
+    QMenu *syntaxMenu = menu->addMenu(QStringLiteral("转换图片语法"));
+    QAction *toMarkdownAct = syntaxMenu->addAction(QStringLiteral("Markdown  ![alt](src)"));
+    connect(toMarkdownAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            applyImageSyntaxConversion(source, false);
+    });
+    QAction *toHtmlAct = syntaxMenu->addAction(
+        QStringLiteral("HTML  <img src=\"src\" alt=\"alt\" />"));
+    connect(toHtmlAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            applyImageSyntaxConversion(source, true);
+    });
+
+    QAction *deleteAct = menu->addAction(QStringLiteral("删除图片文件"));
+    connect(deleteAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            deleteImageFile(source);
+    });
+    menu->addSeparator();
+
+    QAction *copyToAct = menu->addAction(QStringLiteral("复制图片到…"));
+    connect(copyToAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            copyImageTo(source);
+    });
+
+    QAction *moveToAct = menu->addAction(QStringLiteral("重命名/移动图片到…"));
+    connect(moveToAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (!source.isEmpty())
+            moveImageTo(source);
+    });
+
+    QAction *uploadAct = menu->addAction(QStringLiteral("上传图片"));
+    connect(uploadAct, &QAction::triggered, this, [this]() {
+        DocumentTab *tab = currentTab();
+        const QString source = imageSourceForAction(tab);
+        if (tab && !source.isEmpty())
+            uploadImageSource(tab, source);
+    });
+    menu->addSeparator();
+
+    QAction *copyAllAct = menu->addAction(QStringLiteral("复制所有图片到…"));
+    connect(copyAllAct, &QAction::triggered, this, &MainWindow::copyAllImages);
+    QAction *moveAllAct = menu->addAction(QStringLiteral("移动所有图片到…"));
+    connect(moveAllAct, &QAction::triggered, this, &MainWindow::moveAllImages);
+    QAction *uploadAllAct = menu->addAction(QStringLiteral("上传所有本地图片"));
+    connect(uploadAllAct, &QAction::triggered, this, &MainWindow::uploadAllLocalImages);
+    QAction *reloadAct = menu->addAction(QStringLiteral("重新加载所有图片"));
+    connect(reloadAct, &QAction::triggered, this, [this]() {
+        if (DocumentTab *tab = currentTab()) {
+            tab->vditor()->reloadImages();
+            statusBar()->showMessage(QStringLiteral("已重新加载所有图片"), 2500);
+        }
+    });
+    menu->addSeparator();
+
+    QMenu *insertPolicyMenu = menu->addMenu(QStringLiteral("当插入本地图片时"));
+    QActionGroup *policyGroup = new QActionGroup(insertPolicyMenu);
+    policyGroup->setExclusive(true);
+    m_imageInsertCopyAction = insertPolicyMenu->addAction(QStringLiteral("复制到图片文件夹"));
+    m_imageInsertCopyAction->setCheckable(true);
+    policyGroup->addAction(m_imageInsertCopyAction);
+    connect(m_imageInsertCopyAction, &QAction::triggered, this, [this]() {
+        setImageInsertPolicy(QStringLiteral("folder"));
+    });
+    m_imageInsertOriginalAction = insertPolicyMenu->addAction(QStringLiteral("保持原路径"));
+    m_imageInsertOriginalAction->setCheckable(true);
+    policyGroup->addAction(m_imageInsertOriginalAction);
+    connect(m_imageInsertOriginalAction, &QAction::triggered, this, [this]() {
+        setImageInsertPolicy(QStringLiteral("original"));
+    });
+    syncImageInsertPolicyActions();
+
+    QAction *rootAct = menu->addAction(QStringLiteral("设置图片根目录…"));
+    connect(rootAct, &QAction::triggered, this, &MainWindow::setImageRootFolder);
+
+    QAction *prefsAct = menu->addAction(QStringLiteral("全局图像设置…"));
+    connect(prefsAct, &QAction::triggered, this, &MainWindow::showImagePreferences);
+}
+
+void MainWindow::syncImageInsertPolicyActions()
+{
+    if (m_imageInsertCopyAction) {
+        QSignalBlocker blocker(m_imageInsertCopyAction);
+        m_imageInsertCopyAction->setChecked(m_imageInsertPolicy == QStringLiteral("folder"));
+    }
+    if (m_imageInsertOriginalAction) {
+        QSignalBlocker blocker(m_imageInsertOriginalAction);
+        m_imageInsertOriginalAction->setChecked(m_imageInsertPolicy == QStringLiteral("original"));
+    }
+}
+
+void MainWindow::setImageInsertPolicy(const QString &policy)
+{
+    m_imageInsertPolicy = policy == QStringLiteral("original")
+        ? QStringLiteral("original") : QStringLiteral("folder");
+    saveSettings();
+    syncImageInsertPolicyActions();
+    statusBar()->showMessage(
+        m_imageInsertPolicy == QStringLiteral("original")
+            ? QStringLiteral("插入本地图片时将保持原路径")
+            : QStringLiteral("插入本地图片时将复制到图片文件夹"),
+        3500);
+}
+
+void MainWindow::showImagePreferences()
+{
+    showPreferences();
+    if (m_preferencesPage)
+        m_preferencesPage->selectImagePage();
+}
+
+void MainWindow::setImageRootFolder()
+{
+    DocumentTab *tab = currentTab();
+    const QString start = !m_imageRootFolder.isEmpty() && QDir(m_imageRootFolder).exists()
+        ? m_imageRootFolder
+        : (tab && !tab->filePath().isEmpty() ? QFileInfo(tab->filePath()).absolutePath()
+                                             : QDir::currentPath());
+    const QString folder = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("设置图片根目录"), start);
+    if (folder.isEmpty())
+        return;
+    m_imageRootFolder = QDir::cleanPath(folder);
+    saveSettings();
+    statusBar()->showMessage(QStringLiteral("图片根目录已设置为：%1").arg(m_imageRootFolder), 5000);
+}
+
+QString MainWindow::imageSourceForAction(DocumentTab *tab) const
+{
+    if (!m_actionImageSource.trimmed().isEmpty())
+        return m_actionImageSource;
+    if (!tab)
+        return QString();
+    const QString markdown = tab->markdown();
+    const QVector<ImageReference> refs = findImageReferences(markdown, tab->filePath());
+    if (refs.isEmpty())
+        return QString();
+    if (refs.size() == 1)
+        return refs.first().target;
+
+    const int cursorLine = tab->cursorLine();
+    for (const ImageReference &ref : refs) {
+        int line = 1;
+        for (int i = 0; i < ref.fullStart && i < markdown.size(); ++i) {
+            if (markdown.at(i) == QLatin1Char('\n'))
+                ++line;
+        }
+        if (line == cursorLine)
+            return ref.target;
+    }
+    return refs.first().target;
+}
+
+QString MainWindow::resolvedPathForImage(const ImageReference &ref,
+                                         const QString &documentPath) const
+{
+    if (ref.localPath.isEmpty())
+        return QString();
+    if (!QFileInfo::exists(ref.localPath) && !m_imageRootFolder.isEmpty()) {
+        QString target = ref.target.trimmed();
+        if (target.startsWith(QLatin1String("file://")))
+            target = QUrl(target).toLocalFile();
+        target = QUrl::fromPercentEncoding(target.toUtf8());
+        if (!QDir::isAbsolutePath(target)) {
+            const QString rooted = QDir(m_imageRootFolder).filePath(target);
+            if (QFileInfo::exists(rooted))
+                return QDir::cleanPath(rooted);
+        }
+    }
+    return ref.localPath;
+}
+
 void MainWindow::insertImageFile(const QString &path)
 {
     DocumentTab *tab = currentTab();
@@ -1807,6 +2117,495 @@ void MainWindow::insertImageFile(const QString &path)
         else
             statusBar()->showMessage(QStringLiteral("图片已保存到 %1").arg(result.localPath), 5000);
     });
+}
+
+void MainWindow::insertLocalImageFile(const QString &path)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    if (tab->mode() == DocumentTab::ReadMode)
+        applyMode(DocumentTab::LiveMode);
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile()) {
+        QMessageBox::warning(this, QStringLiteral("插入本地图片"),
+                             QStringLiteral("图片文件不存在：%1").arg(path));
+        return;
+    }
+    const QString alt = info.completeBaseName();
+    QPointer<DocumentTab> guard(tab);
+    prepareLocalImageTarget(
+        info.absoluteFilePath(), tab,
+        [this, guard, alt](const QString &target, const QString &localPath) {
+            if (!guard || target.isEmpty())
+                return;
+            insertImageMarkdown(target, alt, guard.data());
+            if (!localPath.isEmpty())
+                statusBar()->showMessage(QStringLiteral("图片已保存到 %1").arg(localPath), 5000);
+            else
+                statusBar()->showMessage(QStringLiteral("已插入本地图片"), 3000);
+        });
+}
+
+void MainWindow::prepareLocalImageTarget(
+    const QString &path, DocumentTab *tab,
+    std::function<void(const QString &target, const QString &localPath)> callback)
+{
+    const QString documentPath = tab ? tab->filePath() : QString();
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile()) {
+        QMessageBox::warning(this, QStringLiteral("插入图片失败"),
+                             QStringLiteral("图片文件不存在：%1").arg(path));
+        if (callback)
+            callback(QString(), QString());
+        return;
+    }
+    const QString absolutePath = info.absoluteFilePath();
+    if (m_imageInsertPolicy == QStringLiteral("original")) {
+        if (callback) {
+            callback(m_imageService->markdownTargetForLocalPath(absolutePath, documentPath),
+                     QString());
+        }
+        return;
+    }
+    statusBar()->showMessage(QStringLiteral("正在保存图片…"), 0);
+    m_imageService->saveLocalFile(
+        absolutePath, documentPath, QString(),
+        [this, callback](const ImageUploader::Result &result) {
+            statusBar()->clearMessage();
+            if (!result.ok) {
+                statusBar()->showMessage(result.error, 6000);
+                QMessageBox::warning(this, QStringLiteral("插入图片失败"), result.error);
+                if (callback)
+                    callback(QString(), QString());
+                return;
+            }
+            if (callback)
+                callback(result.target, result.localPath);
+        });
+}
+
+void MainWindow::onImagePlaceholderCandidate(DocumentTab *tab, int line, int column,
+                                             const QString &markdown)
+{
+    if (!tab || m_imagePlaceholderDialogOpen || tab != currentTab())
+        return;
+    const QString snapshot = markdown.isEmpty() ? tab->markdown() : markdown;
+    const int offset = lineColumnToOffset(snapshot, line, column);
+    if (offset < 5 || snapshot.mid(offset - 5, 5) != QLatin1String("![]()"))
+        return;
+
+    m_imagePlaceholderDialogOpen = true;
+    const QString startDir = tab->filePath().isEmpty()
+        ? QDir::currentPath()
+        : QFileInfo(tab->filePath()).absolutePath();
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("选择图片"), startDir, QString::fromLatin1(kImageFileFilter));
+    m_imagePlaceholderDialogOpen = false;
+    if (path.isEmpty()) {
+        if (tab == currentTab())
+            tab->vditor()->focusEditor();
+        return;
+    }
+    insertLocalImageAtPlaceholder(tab, line, column, path, snapshot);
+}
+
+void MainWindow::insertLocalImageAtPlaceholder(DocumentTab *tab, int line, int column,
+                                               const QString &path, const QString &markdown)
+{
+    if (!tab)
+        return;
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile()) {
+        QMessageBox::warning(this, QStringLiteral("插入图片失败"),
+                             QStringLiteral("图片文件不存在：%1").arg(path));
+        return;
+    }
+    const QString alt = info.completeBaseName();
+    QPointer<DocumentTab> guard(tab);
+    prepareLocalImageTarget(
+        info.absoluteFilePath(), tab,
+        [this, guard, line, column, alt, markdown](const QString &target,
+                                                   const QString &localPath) {
+            if (!guard || target.isEmpty())
+                return;
+            replacePlaceholderWithImage(guard.data(), line, column, target, alt, localPath,
+                                        markdown);
+        });
+}
+
+void MainWindow::replacePlaceholderWithImage(DocumentTab *tab, int line, int column,
+                                             const QString &target, const QString &alt,
+                                             const QString &localPath, const QString &snapshot)
+{
+    if (!tab)
+        return;
+    const QString markdown = snapshot.isEmpty() ? tab->markdown() : snapshot;
+    const QString imageMarkdown = makeImageMarkdown(target, alt);
+    int newColumn = column;
+    const QString updated = replaceEmptyImagePlaceholder(
+        markdown, line, column, imageMarkdown, &newColumn);
+    if (updated == markdown) {
+        insertImageMarkdown(target, alt, tab);
+        return;
+    }
+    tab->replaceMarkdown(updated, line, qMax(1, newColumn));
+    if (!localPath.isEmpty())
+        statusBar()->showMessage(QStringLiteral("图片已保存到 %1").arg(localPath), 5000);
+    else
+        statusBar()->showMessage(QStringLiteral("已插入本地图片"), 3000);
+}
+
+void MainWindow::openImageLocation(const QString &source)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(tab->markdown(), tab->filePath(), source);
+    QString path = matches.isEmpty()
+        ? resolveLocalImagePath(source, tab->filePath())
+        : resolvedPathForImage(matches.first(), tab->filePath());
+    if (path.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("打开图片位置"),
+                                 QStringLiteral("这张图片不是本地图片。"));
+        return;
+    }
+    if (!QFileInfo::exists(path)) {
+        QMessageBox::warning(this, QStringLiteral("打开图片位置"),
+                             QStringLiteral("图片文件不存在：%1").arg(path));
+        return;
+    }
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+    statusBar()->showMessage(QStringLiteral("已打开图片所在文件夹"), 3000);
+}
+
+void MainWindow::copyImageFile(const QString &source)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(tab->markdown(), tab->filePath(), source);
+    const QString path = matches.isEmpty()
+        ? resolveLocalImagePath(source, tab->filePath())
+        : resolvedPathForImage(matches.first(), tab->filePath());
+    if (path.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("拷贝图片"),
+                                 QStringLiteral("仅支持拷贝本地图片。"));
+        return;
+    }
+    const QImage image(path);
+    if (image.isNull()) {
+        QMessageBox::warning(this, QStringLiteral("拷贝图片"),
+                             QStringLiteral("无法读取图片文件：%1").arg(path));
+        return;
+    }
+    QApplication::clipboard()->setImage(image);
+    statusBar()->showMessage(QStringLiteral("已拷贝图片"), 2500);
+}
+
+void MainWindow::copyImageTo(const QString &source)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(tab->markdown(), tab->filePath(), source);
+    const QString path = matches.isEmpty()
+        ? resolveLocalImagePath(source, tab->filePath())
+        : resolvedPathForImage(matches.first(), tab->filePath());
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        QMessageBox::information(this, QStringLiteral("复制图片到"),
+                                 QStringLiteral("找不到可复制的本地图片文件。"));
+        return;
+    }
+    const QString docDir = tab->filePath().isEmpty() ? QDir::currentPath()
+                                                     : QFileInfo(tab->filePath()).absolutePath();
+    const QString destination = QFileDialog::getSaveFileName(
+        this, QStringLiteral("复制图片到"), QDir(docDir).filePath(QFileInfo(path).fileName()),
+        QString::fromLatin1(kImageFileFilter));
+    if (destination.isEmpty() || sameFilePath(path, destination))
+        return;
+    QDir().mkpath(QFileInfo(destination).absolutePath());
+    if (QFileInfo::exists(destination) && !QFile::remove(destination)) {
+        QMessageBox::warning(this, QStringLiteral("复制图片失败"),
+                             QStringLiteral("无法覆盖目标文件：%1").arg(destination));
+        return;
+    }
+    if (!QFile::copy(path, destination)) {
+        QMessageBox::warning(this, QStringLiteral("复制图片失败"),
+                             QStringLiteral("无法复制图片到：%1").arg(destination));
+        return;
+    }
+    statusBar()->showMessage(QStringLiteral("图片已复制到 %1").arg(destination), 4500);
+}
+
+void MainWindow::moveImageTo(const QString &source)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(tab->markdown(), tab->filePath(), source);
+    if (matches.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("重命名/移动图片"),
+                                 QStringLiteral("当前文档中没有找到这张图片。"));
+        return;
+    }
+    const ImageReference ref = matches.first();
+    const QString referencePath = ref.localPath;
+    const QString actualPath = resolvedPathForImage(ref, tab->filePath());
+    if (actualPath.isEmpty() || !QFileInfo::exists(actualPath)) {
+        QMessageBox::information(this, QStringLiteral("重命名/移动图片"),
+                                 QStringLiteral("找不到可移动的本地图片文件。"));
+        return;
+    }
+    const QString destination = QFileDialog::getSaveFileName(
+        this, QStringLiteral("重命名/移动图片到"), actualPath,
+        QString::fromLatin1(kImageFileFilter));
+    if (destination.isEmpty() || sameFilePath(actualPath, destination))
+        return;
+    QDir().mkpath(QFileInfo(destination).absolutePath());
+    if (QFileInfo::exists(destination)) {
+        const auto answer = QMessageBox::question(
+            this, QStringLiteral("重命名/移动图片"),
+            QStringLiteral("目标文件已存在，是否覆盖？\n\n%1").arg(destination));
+        if (answer != QMessageBox::Yes)
+            return;
+        if (!QFile::remove(destination)) {
+            QMessageBox::warning(this, QStringLiteral("移动图片失败"),
+                                 QStringLiteral("无法覆盖目标文件：%1").arg(destination));
+            return;
+        }
+    }
+    QString error;
+    if (!moveLocalFile(actualPath, destination, &error)) {
+        QMessageBox::warning(this, QStringLiteral("移动图片失败"), error);
+        return;
+    }
+    const QString newTarget =
+        m_imageService->markdownTargetForLocalPath(destination, tab->filePath());
+    const QString currentMarkdown = tab->markdown();
+    const QString updated = replaceLocalImagePath(
+        currentMarkdown, tab->filePath(), referencePath, newTarget);
+    if (updated != currentMarkdown)
+        tab->replaceMarkdown(updated);
+    statusBar()->showMessage(QStringLiteral("图片已移动到 %1").arg(destination), 4500);
+}
+
+void MainWindow::deleteImageFile(const QString &source)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(tab->markdown(), tab->filePath(), source);
+    if (matches.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("删除图片文件"),
+                                 QStringLiteral("当前文档中没有找到这张图片。"));
+        return;
+    }
+    const QString path = resolvedPathForImage(matches.first(), tab->filePath());
+    const auto answer = QMessageBox::question(
+        this, QStringLiteral("删除图片文件"),
+        QStringLiteral("确定要删除图片文件并从文档中移除引用吗？\n\n%1")
+            .arg(path.isEmpty() ? matches.first().target : path),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes)
+        return;
+    if (!path.isEmpty() && QFileInfo::exists(path) && !QFile::remove(path)) {
+        QMessageBox::warning(this, QStringLiteral("删除图片失败"),
+                             QStringLiteral("无法删除图片文件：%1").arg(path));
+        return;
+    }
+    const QString updated = removeImageReferences(
+        tab->markdown(), tab->filePath(), source);
+    tab->replaceMarkdown(updated);
+    statusBar()->showMessage(QStringLiteral("已删除图片文件"), 3000);
+}
+
+void MainWindow::applyImageZoom(const QString &source, int percent)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QString markdown = tab->markdown();
+    const QString updated = setImageZoom(markdown, tab->filePath(), source, percent);
+    if (updated == markdown) {
+        statusBar()->showMessage(QStringLiteral("图片缩放：%1%").arg(percent), 2500);
+        return;
+    }
+    tab->replaceMarkdown(updated);
+    statusBar()->showMessage(QStringLiteral("图片缩放已设置为 %1%").arg(percent), 3000);
+}
+
+void MainWindow::applyImageSyntaxConversion(const QString &source, bool toHtml)
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QString markdown = tab->markdown();
+    const QString updated = convertImageSyntax(markdown, tab->filePath(), source, toHtml);
+    if (updated == markdown) {
+        statusBar()->showMessage(
+            toHtml ? QStringLiteral("图片已经是 HTML 语法")
+                   : QStringLiteral("图片已经是 Markdown 语法"),
+            3000);
+        return;
+    }
+    tab->replaceMarkdown(updated);
+    statusBar()->showMessage(
+        toHtml ? QStringLiteral("已转换为 HTML 图片语法")
+               : QStringLiteral("已转换为 Markdown 图片语法"),
+        3000);
+}
+
+void MainWindow::copyAllImages()
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QVector<ImageReference> refs = findImageReferences(tab->markdown(), tab->filePath());
+    QStringList paths;
+    QSet<QString> seen;
+    for (const ImageReference &ref : refs) {
+        if (!ref.isLocal)
+            continue;
+        const QString path = resolvedPathForImage(ref, tab->filePath());
+        if (path.isEmpty())
+            continue;
+#ifdef Q_OS_WIN
+        const QString key = path.toLower();
+#else
+        const QString key = path;
+#endif
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        paths.append(path);
+    }
+    if (paths.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("复制所有图片"),
+                                 QStringLiteral("当前文档中没有本地图片。"));
+        return;
+    }
+    const QString folder = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("复制所有图片到"),
+        tab->filePath().isEmpty() ? QDir::currentPath()
+                                  : QFileInfo(tab->filePath()).absolutePath());
+    if (folder.isEmpty())
+        return;
+    int copied = 0;
+    int skipped = 0;
+    QString firstError;
+    for (const QString &path : paths) {
+        if (!QFileInfo::exists(path)) {
+            if (firstError.isEmpty())
+                firstError = QStringLiteral("文件不存在：%1").arg(path);
+            continue;
+        }
+        const QString destination = uniqueDestinationPath(
+            folder, QFileInfo(path).fileName(), path);
+        if (sameFilePath(path, destination)) {
+            ++skipped;
+            continue;
+        }
+        if (QFile::copy(path, destination)) {
+            ++copied;
+        } else if (firstError.isEmpty()) {
+            firstError = QStringLiteral("无法复制：%1").arg(path);
+        }
+    }
+    if (!firstError.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("复制所有图片"),
+            QStringLiteral("已复制 %1 张图片，跳过 %2 张。\n\n%3")
+                .arg(copied).arg(skipped).arg(firstError));
+    } else {
+        statusBar()->showMessage(
+            QStringLiteral("已复制 %1 张图片到 %2").arg(copied).arg(folder), 5000);
+    }
+}
+
+void MainWindow::moveAllImages()
+{
+    DocumentTab *tab = currentTab();
+    if (!tab)
+        return;
+    const QString originalMarkdown = tab->markdown();
+    const QVector<ImageReference> refs =
+        findImageReferences(originalMarkdown, tab->filePath());
+    struct MoveEntry { QString referencePath; QString actualPath; };
+    QVector<MoveEntry> entries;
+    QSet<QString> seen;
+    for (const ImageReference &ref : refs) {
+        if (!ref.isLocal)
+            continue;
+        const QString actual = resolvedPathForImage(ref, tab->filePath());
+        if (actual.isEmpty())
+            continue;
+#ifdef Q_OS_WIN
+        const QString key = actual.toLower();
+#else
+        const QString key = actual;
+#endif
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        entries.append({ ref.localPath, actual });
+    }
+    if (entries.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("移动所有图片"),
+                                 QStringLiteral("当前文档中没有本地图片。"));
+        return;
+    }
+    const QString folder = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("移动所有图片到"),
+        tab->filePath().isEmpty() ? QDir::currentPath()
+                                  : QFileInfo(tab->filePath()).absolutePath());
+    if (folder.isEmpty())
+        return;
+
+    QString updated = originalMarkdown;
+    int moved = 0;
+    int skipped = 0;
+    QString firstError;
+    for (const MoveEntry &entry : entries) {
+        if (!QFileInfo::exists(entry.actualPath)) {
+            if (firstError.isEmpty())
+                firstError = QStringLiteral("文件不存在：%1").arg(entry.actualPath);
+            continue;
+        }
+        const QString destination = uniqueDestinationPath(
+            folder, QFileInfo(entry.actualPath).fileName(), entry.actualPath);
+        if (sameFilePath(entry.actualPath, destination)) {
+            ++skipped;
+            continue;
+        }
+        QString error;
+        if (!moveLocalFile(entry.actualPath, destination, &error)) {
+            if (firstError.isEmpty())
+                firstError = error;
+            continue;
+        }
+        const QString newTarget =
+            m_imageService->markdownTargetForLocalPath(destination, tab->filePath());
+        updated = replaceLocalImagePath(
+            updated, tab->filePath(), entry.referencePath, newTarget);
+        ++moved;
+    }
+    if (updated != originalMarkdown)
+        tab->replaceMarkdown(updated);
+    if (!firstError.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("移动所有图片"),
+            QStringLiteral("已移动 %1 张图片，跳过 %2 张。\n\n%3")
+                .arg(moved).arg(skipped).arg(firstError));
+    } else {
+        statusBar()->showMessage(
+            QStringLiteral("已移动 %1 张图片到 %2").arg(moved).arg(folder), 5000);
+    }
 }
 
 void MainWindow::uploadAllLocalImages()
@@ -1946,20 +2745,13 @@ void MainWindow::showImageContextMenu(DocumentTab *tab, const QString &source)
 {
     if (!tab)
         return;
-    if (m_imageUploadBusy) {
-        statusBar()->showMessage(QStringLiteral("图片上传任务正在进行，请稍候…"), 3000);
-        return;
-    }
-    const QString localPath = resolveLocalImagePath(source, tab->filePath());
-    QMenu menu(this);
-    QAction *uploadAct = menu.addAction(QStringLiteral("上传此图片"));
-    uploadAct->setEnabled(!localPath.isEmpty());
-    QPointer<DocumentTab> guard(tab);
-    connect(uploadAct, &QAction::triggered, this, [this, guard, source]() {
-        if (guard)
-            uploadImageSource(guard.data(), source);
-    });
-    menu.exec(QCursor::pos());
+    if (!m_imageMenu)
+        m_imageMenu = new QMenu(this);
+    if (m_imageMenu->actions().isEmpty())
+        populateImageMenu(m_imageMenu);
+    m_actionImageSource = source;
+    m_imageMenu->exec(QCursor::pos());
+    m_actionImageSource.clear();
 }
 
 void MainWindow::uploadImageSource(DocumentTab *tab, const QString &source)
@@ -2054,10 +2846,7 @@ void MainWindow::insertImageMarkdown(const QString &target, const QString &alt,
 {
     if (!tab)
         return;
-    QString escapedAlt = alt;
-    escapedAlt.replace(QStringLiteral("["), QStringLiteral("\\["));
-    escapedAlt.replace(QStringLiteral("]"), QStringLiteral("\\]"));
-    const QString markdown = QStringLiteral("![%1](%2)").arg(escapedAlt, target);
+    const QString markdown = makeImageMarkdown(target, alt);
 
     if (tab->mode() == DocumentTab::SourceMode) {
         QTextCursor cursor = tab->editor()->textCursor();
@@ -2339,6 +3128,11 @@ void MainWindow::loadSettings()
     m_imagePreferRelative = settings.value(QStringLiteral("image/preferRelativePath"), true).toBool();
     m_imageAddDotSlash = settings.value(QStringLiteral("image/addDotSlash"), false).toBool();
     m_imageEscapeUrl = settings.value(QStringLiteral("image/escapeImageUrl"), false).toBool();
+    const QString insertPolicy = settings.value(QStringLiteral("image/insertPolicy"),
+                                                QStringLiteral("folder")).toString();
+    m_imageInsertPolicy = insertPolicy == QStringLiteral("original")
+        ? QStringLiteral("original") : QStringLiteral("folder");
+    m_imageRootFolder = settings.value(QStringLiteral("image/rootFolder")).toString();
 
     const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
     if (!geometry.isEmpty())
@@ -2382,6 +3176,8 @@ void MainWindow::saveSettings()
     settings.setValue(QStringLiteral("image/preferRelativePath"), m_imagePreferRelative);
     settings.setValue(QStringLiteral("image/addDotSlash"), m_imageAddDotSlash);
     settings.setValue(QStringLiteral("image/escapeImageUrl"), m_imageEscapeUrl);
+    settings.setValue(QStringLiteral("image/insertPolicy"), m_imageInsertPolicy);
+    settings.setValue(QStringLiteral("image/rootFolder"), m_imageRootFolder);
     settings.setValue(QStringLiteral("files/lastFolder"), m_fileTree->rootIndex().isValid()
                                                               ? m_fileModel->filePath(m_fileTree->rootIndex())
                                                               : QString());

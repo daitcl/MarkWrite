@@ -3,7 +3,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QUrl>
+#include <QtGlobal>
 
 namespace {
 
@@ -75,14 +77,27 @@ QString resolveTargetToLocalPath(const QString &rawTarget, bool angleWrapped,
     QString decoded = QUrl::fromPercentEncoding(target.toUtf8());
     if (decoded.isEmpty())
         decoded = target;
+    auto resolvedLocalPath = [](const QString &path) {
+        const QFileInfo info(path);
+        if (info.exists())
+            return QDir::cleanPath(info.absoluteFilePath());
+        // “重新加载所有图片”会给 src 追加 ?mw_reload=...，这里按真实文件路径解码。
+        const int query = path.indexOf(QLatin1Char('?'));
+        if (query > 0) {
+            const QFileInfo base(path.left(query));
+            if (base.exists())
+                return QDir::cleanPath(base.absoluteFilePath());
+        }
+        return QDir::cleanPath(info.absoluteFilePath());
+    };
     if (QDir::isAbsolutePath(decoded))
-        return QDir::cleanPath(QFileInfo(decoded).absoluteFilePath());
+        return resolvedLocalPath(decoded);
 
     const QString baseDir = documentPath.trimmed().isEmpty()
         ? QDir::currentPath()
         : QFileInfo(documentPath).absolutePath();
     const QString joined = QDir(baseDir).filePath(decoded);
-    return QDir::cleanPath(QFileInfo(joined).absoluteFilePath());
+    return resolvedLocalPath(joined);
 }
 
 QString normalizedComparablePath(const QString &path)
@@ -126,8 +141,9 @@ bool containsUnsafeMarkdownDestination(const QString &value)
 }
 
 void appendReference(QVector<ImageReference> &out, int start, int end,
-                     const QString &rawTarget, bool angleWrapped,
-                     bool htmlAttribute, const QString &documentPath)
+                     int fullStart, int fullEnd, const QString &rawTarget,
+                     const QString &alt, bool angleWrapped, bool htmlAttribute,
+                     bool isHtml, int zoomPercent, const QString &documentPath)
 {
     if (end <= start)
         return;
@@ -136,12 +152,128 @@ void appendReference(QVector<ImageReference> &out, int start, int end,
     ImageReference ref;
     ref.start = start;
     ref.end = end;
+    ref.fullStart = fullStart;
+    ref.fullEnd = fullEnd;
     ref.target = rawTarget;
+    ref.alt = alt;
     ref.isLocal = !localPath.isEmpty();
     ref.localPath = localPath;
     ref.angleWrapped = angleWrapped;
     ref.htmlAttribute = htmlAttribute;
+    ref.isHtml = isHtml;
+    ref.zoomPercent = qBound(1, zoomPercent, 1000);
     out.append(ref);
+}
+
+QString htmlAttributeValue(const QString &tag, const QString &name)
+{
+    const QRegularExpression re(
+        QStringLiteral("\\b%1\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))")
+            .arg(QRegularExpression::escape(name)),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch match = re.match(tag);
+    if (!match.hasMatch())
+        return QString();
+    QString value = match.captured(1);
+    if (value.isEmpty())
+        value = match.captured(2);
+    if (value.isEmpty())
+        value = match.captured(3);
+    return decodeHtmlEntities(value);
+}
+
+int htmlZoomPercent(const QString &tag)
+{
+    const QRegularExpression styleRe(
+        QStringLiteral("\\bstyle\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch styleMatch = styleRe.match(tag);
+    if (!styleMatch.hasMatch())
+        return 100;
+    QString style = styleMatch.captured(1);
+    if (style.isEmpty())
+        style = styleMatch.captured(2);
+    if (style.isEmpty())
+        style = styleMatch.captured(3);
+    const QRegularExpression zoomRe(QStringLiteral("(?:^|;)\\s*zoom\\s*:\\s*(\\d+)\\s*%"),
+                                    QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch zoomMatch = zoomRe.match(style);
+    if (!zoomMatch.hasMatch())
+        return 100;
+    return qBound(1, zoomMatch.captured(1).toInt(), 1000);
+}
+
+QString htmlImageTag(const QString &src, const QString &alt, int zoomPercent)
+{
+    QString tag = QStringLiteral("<img src=\"%1\" alt=\"%2\"")
+                      .arg(escapeHtmlAttribute(src), escapeHtmlAttribute(alt));
+    if (zoomPercent != 100)
+        tag += QStringLiteral(" style=\"zoom:%1%;\"").arg(zoomPercent);
+    tag += QStringLiteral(" />");
+    return tag;
+}
+
+QString htmlImageTagWithZoom(const QString &tag, int percent)
+{
+    static const QRegularExpression styleRe(
+        QStringLiteral("\\bstyle\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch styleMatch = styleRe.match(tag);
+    QString style = styleMatch.hasMatch() ? styleMatch.captured(1) : QString();
+    if (style.isEmpty() && styleMatch.hasMatch())
+        style = styleMatch.captured(2);
+    if (style.isEmpty() && styleMatch.hasMatch())
+        style = styleMatch.captured(3);
+
+    QStringList declarations;
+    for (const QString &part : style.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const QString trimmed = part.trimmed();
+        if (trimmed.isEmpty())
+            continue;
+        if (trimmed.startsWith(QStringLiteral("zoom"), Qt::CaseInsensitive))
+            continue;
+        declarations.append(trimmed);
+    }
+    if (percent != 100)
+        declarations.append(QStringLiteral("zoom:%1%").arg(percent));
+    const QString newStyle = declarations.join(QStringLiteral("; "));
+
+    QString result = tag;
+    if (styleMatch.hasMatch()) {
+        const int start = styleMatch.capturedStart(0);
+        const int length = styleMatch.capturedLength(0);
+        if (newStyle.isEmpty())
+            result.remove(start, length);
+        else
+            result.replace(start, length,
+                           QStringLiteral("style=\"%1\"").arg(escapeHtmlAttribute(newStyle)));
+        return result;
+    }
+    if (newStyle.isEmpty())
+        return result;
+
+    int insertAt = result.size();
+    if (result.endsWith(QStringLiteral("/>")))
+        insertAt -= 2;
+    else if (result.endsWith(QLatin1Char('>')))
+        insertAt -= 1;
+    while (insertAt > 0 && result.at(insertAt - 1).isSpace())
+        --insertAt;
+    result.insert(insertAt,
+                  QStringLiteral(" style=\"%1\"").arg(escapeHtmlAttribute(newStyle)));
+    return result;
+}
+
+QString markdownImageSyntax(const QString &target, const QString &alt)
+{
+    QString escapedAlt = alt;
+    escapedAlt.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+    escapedAlt.replace(QStringLiteral("["), QStringLiteral("\\["));
+    escapedAlt.replace(QStringLiteral("]"), QStringLiteral("\\]"));
+    QString destination = target;
+    if (containsUnsafeMarkdownDestination(destination))
+        destination = QStringLiteral("<%1>").arg(destination);
+    return QStringLiteral("![%1](%2)").arg(escapedAlt, destination);
 }
 
 bool isInlineCodeClose(const QString &line, int pos, int runLength)
@@ -326,8 +458,10 @@ void scanLine(const QString &line, int lineOffset, const QString &documentPath,
             }
 
             const QString rawTarget = line.mid(targetStart, targetEnd - targetStart);
+            const QString alt = decodeMarkdownEscapes(line.mid(i + 2, j - (i + 2)));
             appendReference(out, lineOffset + targetStart, lineOffset + targetEnd,
-                            rawTarget, angleWrapped, false, documentPath);
+                            lineOffset + i, lineOffset + q + 1, rawTarget, alt,
+                            angleWrapped, false, false, 100, documentPath);
             i = q + 1;
             continue;
         }
@@ -380,7 +514,9 @@ void scanLine(const QString &line, int lineOffset, const QString &documentPath,
                     const int start = tagStart + match.capturedStart(group);
                     const int end = tagStart + match.capturedEnd(group);
                     appendReference(out, lineOffset + start, lineOffset + end,
-                                    match.captured(group), false, true, documentPath);
+                                    lineOffset + tagStart, lineOffset + tagEnd,
+                                    match.captured(group), htmlAttributeValue(tag, QStringLiteral("alt")),
+                                    false, true, true, htmlZoomPercent(tag), documentPath);
                 }
             }
             i = tagEnd;
@@ -504,4 +640,171 @@ QString replaceLocalImagePath(const QString &markdown, const QString &documentPa
         result.replace(ref.start, ref.end - ref.start, replacement);
     }
     return result;
+}
+
+bool sameLocalFilePath(const QString &left, const QString &right)
+{
+    if (left.trimmed().isEmpty() || right.trimmed().isEmpty())
+        return false;
+    return sameLocalPath(left, right);
+}
+
+bool imageReferenceMatchesSource(const ImageReference &reference,
+                                 const QString &documentPath,
+                                 const QString &source)
+{
+    const QString wanted = source.trimmed();
+    if (wanted.isEmpty())
+        return false;
+    if (reference.isLocal) {
+        const QString sourceLocal = resolveLocalImagePath(wanted, documentPath);
+        if (!sourceLocal.isEmpty() && sameLocalPath(reference.localPath, sourceLocal))
+            return true;
+        if (reference.target.trimmed() == wanted)
+            return true;
+        return false;
+    }
+    const QString target = reference.isHtml ? decodeHtmlEntities(reference.target.trimmed())
+                                             : reference.target.trimmed();
+    if (target == wanted)
+        return true;
+    // Vditor/Chromium may percent-encode characters in the rendered src.
+    return QUrl::fromPercentEncoding(target.toUtf8()) == QUrl::fromPercentEncoding(wanted.toUtf8());
+}
+
+QVector<ImageReference> findImageReferencesForSource(const QString &markdown,
+                                                     const QString &documentPath,
+                                                     const QString &source)
+{
+    QVector<ImageReference> matches;
+    for (const ImageReference &ref : findImageReferences(markdown, documentPath)) {
+        if (imageReferenceMatchesSource(ref, documentPath, source))
+            matches.append(ref);
+    }
+    return matches;
+}
+
+QString convertImageSyntax(const QString &markdown, const QString &documentPath,
+                           const QString &source, bool toHtml, int zoomPercent)
+{
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(markdown, documentPath, source);
+    if (matches.isEmpty())
+        return markdown;
+
+    QString result = markdown;
+    for (int i = matches.size() - 1; i >= 0; --i) {
+        const ImageReference &ref = matches.at(i);
+        if (ref.fullEnd <= ref.fullStart)
+            continue;
+        QString replacement;
+        if (toHtml) {
+            if (ref.isHtml) {
+                if (zoomPercent >= 0) {
+                    replacement = htmlImageTagWithZoom(
+                        markdown.mid(ref.fullStart, ref.fullEnd - ref.fullStart),
+                        qBound(25, zoomPercent, 400));
+                } else {
+                    continue;
+                }
+            } else {
+                const QString src = decodeMarkdownEscapes(ref.target);
+                const int zoom = zoomPercent > 0 ? qBound(25, zoomPercent, 400)
+                                                  : ref.zoomPercent;
+                replacement = htmlImageTag(src, ref.alt, zoom);
+            }
+        } else {
+            if (!ref.isHtml)
+                continue;
+            replacement = markdownImageSyntax(decodeHtmlEntities(ref.target), ref.alt);
+        }
+        result.replace(ref.fullStart, ref.fullEnd - ref.fullStart, replacement);
+    }
+    return result;
+}
+
+QString setImageZoom(const QString &markdown, const QString &documentPath,
+                     const QString &source, int percent)
+{
+    const int zoom = qBound(25, percent, 400);
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(markdown, documentPath, source);
+    if (matches.isEmpty())
+        return markdown;
+
+    QString result = markdown;
+    for (int i = matches.size() - 1; i >= 0; --i) {
+        const ImageReference &ref = matches.at(i);
+        if (ref.fullEnd <= ref.fullStart)
+            continue;
+        QString replacement;
+        if (ref.isHtml) {
+            const QString raw = markdown.mid(ref.fullStart, ref.fullEnd - ref.fullStart);
+            replacement = htmlImageTagWithZoom(raw, zoom);
+        } else if (zoom != 100) {
+            replacement = htmlImageTag(decodeMarkdownEscapes(ref.target), ref.alt, zoom);
+        } else {
+            continue;
+        }
+        if (replacement != markdown.mid(ref.fullStart, ref.fullEnd - ref.fullStart))
+            result.replace(ref.fullStart, ref.fullEnd - ref.fullStart, replacement);
+    }
+    return result;
+}
+
+QString removeImageReferences(const QString &markdown, const QString &documentPath,
+                              const QString &source)
+{
+    const QVector<ImageReference> matches =
+        findImageReferencesForSource(markdown, documentPath, source);
+    if (matches.isEmpty())
+        return markdown;
+
+    QString result = markdown;
+    for (int i = matches.size() - 1; i >= 0; --i) {
+        const ImageReference &ref = matches.at(i);
+        if (ref.fullEnd > ref.fullStart)
+            result.remove(ref.fullStart, ref.fullEnd - ref.fullStart);
+    }
+    return result;
+}
+
+QString replaceEmptyImagePlaceholder(const QString &markdown, int line, int column,
+                                     const QString &imageMarkdown, int *newColumn)
+{
+    if (imageMarkdown.isEmpty())
+        return markdown;
+    const int targetLine = qMax(1, line);
+    int lineStart = 0;
+    int currentLine = 1;
+    while (currentLine < targetLine) {
+        const int newline = markdown.indexOf(QLatin1Char('\n'), lineStart);
+        if (newline < 0) {
+            lineStart = markdown.size();
+            break;
+        }
+        lineStart = newline + 1;
+        ++currentLine;
+    }
+    int lineEnd = markdown.indexOf(QLatin1Char('\n'), lineStart);
+    if (lineEnd < 0)
+        lineEnd = markdown.size();
+    if (lineEnd > lineStart && markdown.at(lineEnd - 1) == QLatin1Char('\r'))
+        --lineEnd;
+
+    const QString placeholder = QStringLiteral("![]()");
+    const int placeholderLen = placeholder.size();
+    int offset = lineStart + qBound(0, column - 1, lineEnd - lineStart);
+    if (offset < lineStart + placeholderLen
+        || markdown.mid(offset - placeholderLen, placeholderLen) != placeholder) {
+        const int found = markdown.mid(lineStart, lineEnd - lineStart).indexOf(placeholder);
+        if (found < 0)
+            return markdown;
+        offset = lineStart + found + placeholderLen;
+    }
+    const int replaceStart = offset - placeholderLen;
+    if (newColumn) {
+        *newColumn = (replaceStart - lineStart) + imageMarkdown.size() + 1;
+    }
+    return markdown.left(replaceStart) + imageMarkdown + markdown.mid(offset);
 }
