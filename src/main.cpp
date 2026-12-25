@@ -12,6 +12,7 @@
 #include "RichClipboard.h"
 #include "WeChatPublishWindow.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -25,8 +26,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLibraryInfo>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLocale>
+#include <QMessageBox>
 #include <QPixmap>
 #include <QProcess>
 #include <QRandomGenerator>
@@ -41,6 +45,7 @@
 #include <QTextCursor>
 #include <QThread>
 #include <QTimer>
+#include <QTranslator>
 #include <QWebEnginePage>
 #include <QWebEngineView>
 #include <cstdio>
@@ -57,6 +62,100 @@ namespace {
     std::_Exit(code);
 }
 #endif
+
+class ChineseUiTranslator final : public QTranslator
+{
+public:
+    explicit ChineseUiTranslator(QObject *parent = nullptr) : QTranslator(parent) {}
+
+    QString translate(const char *context, const char *sourceText,
+                      const char *disambiguation = nullptr, int n = -1) const override
+    {
+        if (sourceText) {
+            const QString ctx = QString::fromUtf8(context ? context : "");
+            const QString src = QString::fromUtf8(sourceText);
+            if (ctx == QLatin1String("QPlatformTheme")
+                || ctx == QLatin1String("QDialogButtonBox")
+                || ctx == QLatin1String("QMessageBox")) {
+                if (src == QLatin1String("Discard"))
+                    return QStringLiteral("不保存");
+                if (src == QLatin1String("Save"))
+                    return QStringLiteral("保存");
+                if (src == QLatin1String("Save All"))
+                    return QStringLiteral("全部保存");
+                if (src == QLatin1String("Cancel"))
+                    return QStringLiteral("取消");
+                if (src == QLatin1String("OK"))
+                    return QStringLiteral("确定");
+                if (src == QLatin1String("Close"))
+                    return QStringLiteral("关闭");
+                if (src == QLatin1String("Open"))
+                    return QStringLiteral("打开");
+                if (src == QLatin1String("Apply"))
+                    return QStringLiteral("应用");
+                if (src == QLatin1String("Reset"))
+                    return QStringLiteral("重置");
+                if (src == QLatin1String("Restore Defaults"))
+                    return QStringLiteral("恢复默认值");
+                if (src == QLatin1String("Retry"))
+                    return QStringLiteral("重试");
+                if (src == QLatin1String("Ignore"))
+                    return QStringLiteral("忽略");
+                if (src == QLatin1String("Abort"))
+                    return QStringLiteral("终止");
+                if (src == QLatin1String("Help"))
+                    return QStringLiteral("帮助");
+                if (src == QLatin1String("Yes"))
+                    return QStringLiteral("是");
+                if (src == QLatin1String("No"))
+                    return QStringLiteral("否");
+                if (src == QLatin1String("&Yes"))
+                    return QStringLiteral("是(&Y)");
+                if (src == QLatin1String("&No"))
+                    return QStringLiteral("否(&N)");
+                if (src == QLatin1String("Show Details..."))
+                    return QStringLiteral("显示详情...");
+                if (src == QLatin1String("Hide Details..."))
+                    return QStringLiteral("隐藏详情...");
+            }
+        }
+        return QTranslator::translate(context, sourceText, disambiguation, n);
+    }
+};
+
+void installChineseUi(QApplication &app)
+{
+    QLocale::setDefault(QLocale(QLocale::Chinese, QLocale::China));
+
+    QTranslator *qtTranslations = new QTranslator(&app);
+    QStringList dirs;
+    dirs << QCoreApplication::applicationDirPath() + QStringLiteral("/translations");
+    const QString qtTranslationsDir = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+    if (!qtTranslationsDir.isEmpty() && !dirs.contains(qtTranslationsDir))
+        dirs << qtTranslationsDir;
+
+    bool loaded = false;
+    for (const QString &dir : dirs) {
+        if (qtTranslations->load(QStringLiteral("qtbase_zh_CN"), dir)) {
+            loaded = true;
+            break;
+        }
+    }
+    if (!loaded) {
+        for (const QString &dir : dirs) {
+            if (qtTranslations->load(QStringLiteral("qt_zh_CN"), dir)) {
+                loaded = true;
+                break;
+            }
+        }
+    }
+    if (loaded)
+        app.installTranslator(qtTranslations);
+    else
+        delete qtTranslations;
+    // 最后安装，优先于 Qt 自带翻译，把“丢弃”改为更符合国内习惯的“不保存”。
+    app.installTranslator(new ChineseUiTranslator(&app));
+}
 
 const char *kSampleMarkdown = R"md(
 ---
@@ -426,6 +525,26 @@ int runFeatureTests()
             ++failures;
         }
     };
+
+    check(QCoreApplication::translate("QPlatformTheme", "Save") == QStringLiteral("保存"),
+          "Chinese Save button");
+    check(QCoreApplication::translate("QPlatformTheme", "Discard") == QStringLiteral("不保存"),
+          "Chinese Discard button");
+    check(QCoreApplication::translate("QPlatformTheme", "Cancel") == QStringLiteral("取消"),
+          "Chinese Cancel button");
+    {
+        QMessageBox dialog;
+        dialog.setStandardButtons(QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+        QAbstractButton *saveButton = dialog.button(QMessageBox::Save);
+        QAbstractButton *discardButton = dialog.button(QMessageBox::Discard);
+        QAbstractButton *cancelButton = dialog.button(QMessageBox::Cancel);
+        check(saveButton && saveButton->text() == QStringLiteral("保存"),
+              "Chinese message box Save button");
+        check(discardButton && discardButton->text() == QStringLiteral("不保存"),
+              "Chinese message box Discard button");
+        check(cancelButton && cancelButton->text() == QStringLiteral("取消"),
+              "Chinese message box Cancel button");
+    }
 
     // Preferences page: every new control must round-trip through its getter.
     PreferencesPage prefs;
@@ -1938,6 +2057,7 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("MarkWrite"));
     QApplication::setApplicationVersion(QStringLiteral("0.4.0"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/markwrite-256.png")));
+    installChineseUi(app);
 
     QStringList args = app.arguments();
     if (qEnvironmentVariableIsSet("MARKWRITE_SHOT") || args.contains(QStringLiteral("--export")))

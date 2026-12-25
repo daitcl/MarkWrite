@@ -92,6 +92,11 @@ fi
 if [[ -d "$QT_ROOT/translations/qtwebengine_locales" ]]; then
   cp -R "$QT_ROOT/translations/qtwebengine_locales" "$BUNDLE/translations/"
 fi
+for qm in qtbase_zh_CN.qm qt_zh_CN.qm; do
+  if [[ -f "$QT_ROOT/translations/$qm" ]]; then
+    cp "$QT_ROOT/translations/$qm" "$BUNDLE/translations/"
+  fi
+done
 
 if command -v patchelf >/dev/null 2>&1; then
   patchelf --set-rpath '$ORIGIN/lib' "$BUNDLE/MarkWrite"

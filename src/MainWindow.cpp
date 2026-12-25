@@ -3148,7 +3148,7 @@ void MainWindow::reloadDocument()
     if (tab->isModified()) {
         const int choice = QMessageBox::warning(
             this, QStringLiteral("重新载入"),
-            QStringLiteral("当前文档有未保存的修改，重新载入会丢弃这些修改。"),
+            QStringLiteral("当前文档有未保存的修改，重新载入会丢失这些修改。"),
             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
             QMessageBox::Cancel);
         if (choice == QMessageBox::Cancel)

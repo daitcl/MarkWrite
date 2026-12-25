@@ -27,6 +27,7 @@ UninstallDisplayName={#MyAppName} {#MyAppVersion}
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
@@ -37,6 +38,7 @@ VersionInfoDescription=MarkWrite Installer
 VersionInfoCompany={#MyAppPublisher}
 
 [Languages]
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]

@@ -96,7 +96,7 @@ jobs:
           Copy-Item build\MarkWrite.exe "$bundle\MarkWrite.exe"
           $windeployqt = Join-Path $env:QT_ROOT_DIR 'bin\windeployqt.exe'
           if (-not (Test-Path $windeployqt)) { throw "windeployqt not found: $windeployqt" }
-          & $windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$bundle\MarkWrite.exe"
+          & $windeployqt --release --translations zh_CN --no-system-d3d-compiler --no-opengl-sw "$bundle\MarkWrite.exe"
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with code $LASTEXITCODE" }
           if (-not (Test-Path "$bundle\QtWebEngineProcess.exe")) { throw 'QtWebEngineProcess.exe was not deployed' }
           if (-not (Test-Path "$bundle\resources\qtwebengine_resources.pak")) { throw 'Qt WebEngine resources were not deployed' }

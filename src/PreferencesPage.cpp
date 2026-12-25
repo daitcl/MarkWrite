@@ -406,8 +406,8 @@ QWidget *PreferencesPage::buildEditorPage()
     QHBoxLayout *newlineLayout = new QHBoxLayout(newlineRow);
     newlineLayout->setContentsMargins(0, 0, 0, 0);
     newlineLayout->setSpacing(22);
-    QRadioButton *lf = new QRadioButton(QStringLiteral("LF (Unix Style)"), newlineRow);
-    QRadioButton *crlf = new QRadioButton(QStringLiteral("CRLF (Windows Style)"), newlineRow);
+    QRadioButton *lf = new QRadioButton(QStringLiteral("LF（Unix 换行）"), newlineRow);
+    QRadioButton *crlf = new QRadioButton(QStringLiteral("CRLF（Windows 换行）"), newlineRow);
     lf->setProperty("newline", QStringLiteral("LF"));
     crlf->setProperty("newline", QStringLiteral("CRLF"));
     crlf->setChecked(true);
@@ -423,7 +423,7 @@ QWidget *PreferencesPage::buildEditorPage()
     m_spellLanguage = new QComboBox(page);
     m_spellLanguage->addItem(QStringLiteral("自动检测语言"), QStringLiteral("auto"));
     m_spellLanguage->addItem(QStringLiteral("不使用拼写检查"), QStringLiteral("off"));
-    m_spellLanguage->addItem(QStringLiteral("English (US)"), QStringLiteral("en_US"));
+    m_spellLanguage->addItem(QStringLiteral("英语（美国）"), QStringLiteral("en_US"));
     m_spellLanguage->setMaximumWidth(320);
     addRow(form, row, QStringLiteral("拼写检查"), m_spellLanguage,
            QStringLiteral("随包附带的 Hunspell 词典是 en_US；其他语言需要额外词典文件。"));
@@ -496,7 +496,7 @@ QWidget *PreferencesPage::buildImagePage()
     int serviceRow = 0;
     m_imageService = new QComboBox(page);
     m_imageService->addItem(QStringLiteral("自动检测"), QStringLiteral("auto"));
-    m_imageService->addItem(QStringLiteral("PicGo-Core (command line)"),
+    m_imageService->addItem(QStringLiteral("PicGo-Core（命令行）"),
                             QStringLiteral("picgo-cli"));
     m_imageService->addItem(QStringLiteral("PicGo 应用（本机 36677 端口）"),
                             QStringLiteral("picgo"));
