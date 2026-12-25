@@ -569,13 +569,12 @@ void HistoryStore::snapshot(const QString &filePath, const QString &content)
 QVector<HistoryVersion> HistoryStore::versions(const QString &filePath) const
 {
     QMutexLocker locker(&m_mutex);
-    const QJsonObject index = loadIndexLocked(directoryFor(filePath));
+    const QJsonArray versions = versionsJson(loadIndexLocked(directoryFor(filePath)));
     QVector<HistoryVersion> result;
-    for (const QJsonValue &value : versionsJson(index))
-        result.append(versionFromJson(value.toObject()));
-    std::sort(result.begin(), result.end(), [](const HistoryVersion &a, const HistoryVersion &b) {
-        return a.createdAt > b.createdAt;
-    });
+    result.reserve(versions.size());
+    // 索引按创建顺序追加，倒序遍历可保证同一毫秒内创建的版本也始终是最新在前。
+    for (int i = versions.size() - 1; i >= 0; --i)
+        result.append(versionFromJson(versions.at(i).toObject()));
     return result;
 }
 
@@ -701,7 +700,7 @@ bool HistoryStore::mergeRemoteIndex(const QString &filePath, const QJsonObject &
         sorted.reserve(localVersions.size());
         for (const QJsonValue &value : localVersions)
             sorted.append(value);
-        std::sort(sorted.begin(), sorted.end(),
+        std::stable_sort(sorted.begin(), sorted.end(),
                   [](const QJsonValue &a, const QJsonValue &b) {
             return a.toObject().value(QStringLiteral("created")).toString()
                    < b.toObject().value(QStringLiteral("created")).toString();

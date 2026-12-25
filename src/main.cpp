@@ -665,19 +665,19 @@ int runFeatureTests()
               "local markdown target helper");
     }
     {
-        DocumentTab imageTab;
-        imageTab.setMarkdown(QStringLiteral("line one\nline two\nline three\n"));
-        imageTab.setMode(DocumentTab::SourceMode);
-        QTextBlock ib = imageTab.editor()->document()->findBlockByNumber(1);
-        QTextCursor ic = imageTab.editor()->textCursor();
+        // 复用已有 DocumentTab，避免重复创建 WebEngine 视图后在 macOS 退出时崩溃。
+        tab.setMode(DocumentTab::SourceMode);
+        tab.setMarkdown(QStringLiteral("line one\nline two\nline three\n"));
+        QTextBlock ib = tab.editor()->document()->findBlockByNumber(1);
+        QTextCursor ic = tab.editor()->textCursor();
         ic.setPosition(ib.position() + 3);
-        imageTab.editor()->setTextCursor(ic);
-        imageTab.replaceMarkdown(QStringLiteral("line one\nline TWO\nline three\n"));
-        check(imageTab.markdown() == QStringLiteral("line one\nline TWO\nline three\n"),
+        tab.editor()->setTextCursor(ic);
+        tab.replaceMarkdown(QStringLiteral("line one\nline TWO\nline three\n"));
+        check(tab.markdown() == QStringLiteral("line one\nline TWO\nline three\n"),
               "replace markdown updates text");
-        check(imageTab.isModified(), "replace markdown marks modified");
-        check(imageTab.editor()->textCursor().blockNumber() == 1
-                  && imageTab.editor()->textCursor().positionInBlock() == 3,
+        check(tab.isModified(), "replace markdown marks modified");
+        check(tab.editor()->textCursor().blockNumber() == 1
+                  && tab.editor()->textCursor().positionInBlock() == 3,
               "replace markdown keeps caret");
     }
 

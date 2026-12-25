@@ -77,7 +77,9 @@ QVector<HistoryEntry> HistoryManager::entries(const QString &filePath)
         }
     }
 
-    std::sort(result.begin(), result.end(), [](const HistoryEntry &a, const HistoryEntry &b) {
+    // 同一时间戳的版本保持存储层给出的顺序（最新在前），避免排序打乱新版本。
+    std::stable_sort(result.begin(), result.end(),
+                     [](const HistoryEntry &a, const HistoryEntry &b) {
         return a.timestamp > b.timestamp;
     });
     return result;
