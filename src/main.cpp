@@ -43,9 +43,20 @@
 #include <QTimer>
 #include <QWebEnginePage>
 #include <QWebEngineView>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 namespace {
+
+#ifdef Q_OS_MACOS
+[[noreturn]] void exitTestProcess(int code)
+{
+    std::fflush(stdout);
+    std::fflush(stderr);
+    std::_Exit(code);
+}
+#endif
 
 const char *kSampleMarkdown = R"md(
 ---
@@ -684,7 +695,15 @@ int runFeatureTests()
     QTextStream out(stdout);
     out << "FEATURE_TEST preferences=ok newline=ok indent=ok brackets=ok search=ok images=ok failures="
         << failures << Qt::endl;
-    return failures == 0 ? 0 : 30 + qMin(failures, 9);
+    out.flush();
+    const int exitCode = failures == 0 ? 0 : 30 + qMin(failures, 9);
+#ifdef Q_OS_MACOS
+    // macOS 上的 Qt WebEngine 在无事件循环的自检进程退出阶段可能析构崩溃，
+    // 结果已完整输出并刷新，直接结束进程避免把正常通过误报为段错误。
+    exitTestProcess(exitCode);
+#else
+    return exitCode;
+#endif
 }
 
 int runExternalSyncTest()
