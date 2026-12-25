@@ -256,6 +256,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release notes
+        id: notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes_file=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [[ -f "$notes_file" ]]; then
+            echo "path=$notes_file" >> "$GITHUB_OUTPUT"
+            echo "Using release notes: $notes_file"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "No custom release notes, using generated notes"
+          fi
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -275,7 +292,16 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release (version notes)
+        if: steps.notes.outputs.path != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MarkWrite ${{ github.ref_name }}
+          body_path: ${{ steps.notes.outputs.path }}
+          files: artifacts/*
+
+      - name: Create GitHub Release (generated notes)
+        if: steps.notes.outputs.path == ''
         uses: softprops/action-gh-release@v2
         with:
           name: MarkWrite ${{ github.ref_name }}

@@ -3276,7 +3276,7 @@ void MainWindow::checkUpdates()
 {
     QMessageBox::information(
         this, QStringLiteral("检查更新"),
-        QStringLiteral("<b>MarkWrite 0.3.0</b><br/>"
+        QStringLiteral("<b>MarkWrite 0.4.0</b><br/>"
                        "当前为本地构建版本，自动更新服务尚未接入。<br/>"
                        "如需新版本，请从项目的发布页面下载最新安装包。"));
 }

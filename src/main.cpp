@@ -1917,7 +1917,7 @@ int main(int argc, char *argv[])
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     QApplication::setApplicationName(QStringLiteral("MarkWrite"));
     QApplication::setOrganizationName(QStringLiteral("MarkWrite"));
-    QApplication::setApplicationVersion(QStringLiteral("0.3.0"));
+    QApplication::setApplicationVersion(QStringLiteral("0.4.0"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/markwrite-256.png")));
 
     QStringList args = app.arguments();

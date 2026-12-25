@@ -769,7 +769,7 @@ QWidget *PreferencesPage::buildGeneralPage()
     addRow(form, row, QStringLiteral("语言"), language,
            QStringLiteral("当前版本只提供简体中文界面。"));
 
-    m_versionLabel = new QLabel(QStringLiteral("MarkWrite 0.3.0 · Qt 6 + WebEngine"), page);
+    m_versionLabel = new QLabel(QStringLiteral("MarkWrite 0.4.0 · Qt 6 + WebEngine"), page);
     addRow(form, row, QStringLiteral("版本"), m_versionLabel);
 
     QWidget *updateRow = new QWidget(page);

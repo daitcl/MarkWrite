@@ -3,7 +3,7 @@
 # referenced by QT_ROOT_DIR (or QTDIR). Run from anywhere after a Release build.
 set -euo pipefail
 
-VERSION="${1:-0.3.0}"
+VERSION="${1:-0.4.0}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 QT_ROOT="${QT_ROOT_DIR:-${QTDIR:-}}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
