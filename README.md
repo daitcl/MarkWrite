@@ -26,15 +26,13 @@ MarkWrite 采用独立重写方式：只参考 Typora 的公开界面和交互�
 
 ## 下载与安装
 
-推送 `v*` 标签后，GitHub Actions 会自动构建各平台安装包并发布到 [Releases](https://github.com/daitcl/MarkWrite/releases)；普通提交和 Pull Request 不会触发构建。
+推送 `v*` 标签后，GitHub Actions 会自动构建 Windows x64 安装包并发布到 [Releases](https://github.com/daitcl/MarkWrite/releases)；普通提交和 Pull Request 不会触发构建。
 
 | 平台 | 发布文件 | 使用方式 |
 |---|---|---|
 | Windows x64 | 安装程序、免安装压缩包 | 运行安装向导，或解压免安装包后打开 `MarkWrite.exe` |
-| Linux x86_64 | `tar.gz` 免安装包 | 解压后运行目录内的 `./MarkWrite` |
-| macOS Universal | `.dmg` 磁盘映像 | 打开后将 `MarkWrite.app` 拖入“应用程序” |
 
-每个版本同时提供 `SHA256SUMS.txt` 校验文件。Linux 和 macOS 的平台差异见 [开发与发布指南](docs/开发与发布指南.md#平台支持说明)。
+每个版本同时提供 `SHA256SUMS.txt` 校验文件。Linux 和 macOS 可按 [开发与发布指南](docs/开发与发布指南.md) 从源码自行构建。
 
 ## 从源码构建
 

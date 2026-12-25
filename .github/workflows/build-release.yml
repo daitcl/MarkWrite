@@ -14,24 +14,8 @@ env:
 
 jobs:
   build:
-    name: Build (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Windows x64
-            os: windows-2022
-            platform: windows
-            qt_arch: win64_msvc2022_64
-          - name: Linux x86_64
-            os: ubuntu-22.04
-            platform: linux
-            qt_arch: linux_gcc_64
-          - name: macOS Universal
-            os: macos-15
-            platform: macos
-            qt_arch: clang_64
+    name: Build (Windows x64)
+    runs-on: windows-2022
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -62,30 +46,11 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          arch: ${{ matrix.qt_arch }}
+          arch: win64_msvc2022_64
           modules: 'qtwebengine qtwebchannel qtpositioning'
           cache: true
 
-      - name: Install Linux dependencies
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            ninja-build patchelf \
-            libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 \
-            libx11-xcb-dev libxrender-dev libxi-dev libfontconfig1-dev libfreetype6-dev \
-            libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxcb-shape0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1 \
-            libxcb-xinerama0 libnss3 libnspr4 libasound2 libgbm1 libxss1 libxtst6 \
-            libegl1 libopengl0 libxdamage1 libxrandr2 libxcomposite1 libxfixes3 \
-            libxext6 libxshmfence1 libdrm2 libcups2
-
-      - name: Install macOS build tool
-        if: matrix.platform == 'macos'
-        run: brew install ninja
-
       - name: Setup MSVC
-        if: matrix.platform == 'windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -94,21 +59,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ matrix.platform }}" == "macos" ]]; then
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
-              -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
-          else
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
-          fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
 
       - name: Build
         shell: bash
         run: cmake --build build --parallel
 
-      - name: Run core tests (Windows)
-        if: matrix.platform == 'windows'
+      - name: Run core tests
         shell: pwsh
         env:
           MARKWRITE_NO_SESSION: '1'
@@ -129,27 +87,7 @@ jobs:
             }
           }
 
-      - name: Run core tests (Unix)
-        if: matrix.platform != 'windows'
-        shell: bash
-        env:
-          MARKWRITE_NO_SESSION: '1'
-          QTWEBENGINE_DISABLE_SANDBOX: '1'
-        run: |
-          set -euo pipefail
-          if [[ "${{ matrix.platform }}" == "macos" ]]; then
-            EXE="build/MarkWrite.app/Contents/MacOS/MarkWrite"
-          else
-            EXE="build/MarkWrite"
-            export QT_QPA_PLATFORM=offscreen
-          fi
-          for flag in --selftest --feature-test --history-test --publish-test; do
-            echo "Running $flag"
-            "$EXE" "$flag"
-          done
-
       - name: Package Windows
-        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
@@ -189,7 +127,6 @@ jobs:
           MARKWRITE_NO_SESSION: '1'
 
       - name: Smoke test packaged Windows bundle
-        if: matrix.platform == 'windows'
         shell: pwsh
         env:
           MARKWRITE_NO_SESSION: '1'
@@ -199,60 +136,12 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Packaged --selftest exited with code $($p.ExitCode)" }
 
-      - name: Package Linux
-        if: matrix.platform == 'linux'
-        shell: bash
-        env:
-          MARKWRITE_NO_SESSION: '1'
-          QTWEBENGINE_DISABLE_SANDBOX: '1'
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
-          bash scripts/package-linux.sh "$VERSION"
-          TARBALL="dist/MarkWrite-${VERSION}-linux-x86_64.tar.gz"
-          test -f "$TARBALL"
-          rm -rf /tmp/mw-linux-smoke
-          mkdir -p /tmp/mw-linux-smoke
-          tar -xzf "$TARBALL" -C /tmp/mw-linux-smoke
-          BUNDLE="/tmp/mw-linux-smoke/MarkWrite-${VERSION}-linux-x86_64"
-          test -f "$BUNDLE/libexec/QtWebEngineProcess"
-          test -f "$BUNDLE/resources/icudtl.dat"
-          QT_QPA_PLATFORM=offscreen "$BUNDLE/MarkWrite" --selftest
-          ls -lh dist/MarkWrite-*
-
-      - name: Package macOS
-        if: matrix.platform == 'macos'
-        shell: bash
-        env:
-          MARKWRITE_NO_SESSION: '1'
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
-          APP="build/MarkWrite.app"
-          test -d "$APP"
-          mkdir -p "$APP/Contents/Resources/licenses"
-          cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
-          cp -R licenses/. "$APP/Contents/Resources/licenses/"
-          MACDEPLOYQT="$QT_ROOT_DIR/bin/macdeployqt"
-          test -x "$MACDEPLOYQT"
-          "$MACDEPLOYQT" "$APP" -always-overwrite
-          "$APP/Contents/MacOS/MarkWrite" --selftest
-          "$MACDEPLOYQT" "$APP" -always-overwrite -dmg
-          DMG="$(find build -maxdepth 1 -name '*.dmg' | head -n1)"
-          if [[ -z "$DMG" ]]; then echo 'No DMG produced' >&2; exit 1; fi
-          mkdir -p dist
-          mv "$DMG" "dist/MarkWrite-${VERSION}-macos-universal.dmg"
-          lipo -info "$APP/Contents/MacOS/MarkWrite" || true
-          ls -lh dist/MarkWrite-*
-
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MarkWrite-${{ matrix.platform }}-${{ steps.version.outputs.version }}
+          name: MarkWrite-windows-${{ steps.version.outputs.version }}
           path: |
             dist/*.zip
-            dist/*.tar.gz
-            dist/*.dmg
             dist/*.exe
           if-no-files-found: error
           retention-days: 14
@@ -293,7 +182,7 @@ jobs:
           set -euo pipefail
           cd artifacts
           shopt -s nullglob
-          files=( *.zip *.tar.gz *.dmg *.exe )
+          files=( *.zip *.exe )
           if (( ${#files[@]} == 0 )); then
             echo "No release files downloaded" >&2
             exit 1
